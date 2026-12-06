@@ -94,6 +94,13 @@ def _clerk_user(user_id: str) -> dict:
 _ADMIN_CHECKED: dict[str, float] = {}
 
 
+def _prune_admin_checks() -> None:
+    if len(_ADMIN_CHECKED) > 20000:
+        oldest = sorted(_ADMIN_CHECKED, key=_ADMIN_CHECKED.get)[:10000]
+        for uid in oldest:
+            _ADMIN_CHECKED.pop(uid, None)
+
+
 async def _clerk_profile(user_id: str) -> dict:
     """Fetch the Clerk profile off the event loop so a slow Clerk call never freezes other requests."""
     return _profile_from_clerk(await asyncio.to_thread(_clerk_user, user_id))
@@ -140,6 +147,7 @@ async def _resolve_member(user: dict) -> dict:
         # An ADMIN_EMAIL user who first signed in before being listed (or before verifying) is promoted here.
         # Checked at most every 20 s per user, so the waiting page's polling doesn't hammer Clerk.
         prof = {"is_admin": False}
+        _prune_admin_checks()
         if time.monotonic() - _ADMIN_CHECKED.get(uid, -1e9) > 20:
             _ADMIN_CHECKED[uid] = time.monotonic()
             try:

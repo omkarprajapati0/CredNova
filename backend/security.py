@@ -120,7 +120,7 @@ async def track_session(user: dict, member: dict) -> None:
     now = now_iso()
     res = await db.user_sessions.update_one(
         {"sid": sid},
-        {"$set": {"last_seen_at": now, "last_ip": user.get("ip", ""), "user_agent": user.get("user_agent", "")[:300]},
+        {"$set": {"last_seen_at": now, "last_ip": user.get("ip", ""), "user_agent": user.get("user_agent", "")[:300], "ended": False},
          "$setOnInsert": {"sid": sid, "user_id": member["user_id"], "email": member.get("email", ""), "name": member.get("name", ""),
                           "first_seen_at": now, "first_ip": user.get("ip", ""), "revoked": False}},
         upsert=True)

@@ -90,7 +90,7 @@ function RiskConfig() {
   const num = (sec, k) => (e) => setCfg({ ...cfg, [sec]: { ...cfg[sec], [k]: Number(e.target.value) } });
   const save = async () => {
     setBusy(true);
-    try { await api.put("/settings/risk", cfg); await api.post("/settings/risk/rescore"); toast.success("Saved – all open cases are being re-scored"); q.refetch(); }
+    try { const r = (await api.put("/settings/risk", cfg)).data; toast.success(`Saved – ${r.queued ?? 0} open case(s) are being re-scored`); q.refetch(); }
     catch (e) { toast.error(apiError(e)); } finally { setBusy(false); }
   };
   return (

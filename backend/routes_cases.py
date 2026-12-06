@@ -754,7 +754,7 @@ class RiskConfigIn(BaseModel):
 
 
 @router.put("/settings/risk")
-async def put_risk(body: RiskConfigIn, member: dict = Depends(require_l2)):
+async def put_risk(body: RiskConfigIn, bg: BackgroundTasks, member: dict = Depends(require_l2)):
     if set(body.weights) != set(DEFAULT_CONFIG["weights"]) or abs(sum(body.weights.values()) - 100) > 0.01 or min(body.weights.values()) < 0:
         raise HTTPException(422, "Weights must cover every factor, be non-negative and sum to 100")
     t = body.thresholds
@@ -770,7 +770,12 @@ async def put_risk(body: RiskConfigIn, member: dict = Depends(require_l2)):
     value = {"weights": body.weights, "thresholds": t, "normalisation": body.normalisation, "llm": llm}
     await db.settings.update_one({"key": "risk_config"}, {"$set": {"value": value, "updated_at": now_iso(), "updated_by": member["user_id"]}}, upsert=True)
     await audit(member, "settings.risk_config", "settings", "risk_config", {"weights": body.weights, "thresholds": t})
-    return {"ok": True}
+    ids = [c["id"] for c in await db.recovery_cases.find({"status": {"$nin": ["closed"]}}, {"_id": 0, "id": 1}).to_list(10000)]
+    async def run():
+        for cid in ids:
+            await analyse_case(cid, member, use_llm=False)
+    bg.add_task(run)
+    return {"ok": True, "queued": len(ids)}
 
 
 @router.post("/settings/risk/rescore")

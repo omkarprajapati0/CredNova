@@ -93,7 +93,7 @@ function AutoAllocateDialog({ caseIds, onClose }) {
   const plan = useQuery({ queryKey: ["auto-plan", caseIds], gcTime: 0, queryFn: async () => (await api.post("/allocation/auto/preview", { case_ids: caseIds, limit: 200 })).data });
   const [picked, setPicked] = useState({}); // case_id -> agent_id | null (excluded)
   const [busy, setBusy] = useState(false);
-  const rows = plan.data?.items || [];
+  const rows = useMemo(() => plan.data?.items || [], [plan.data]);
   const choice = (r) => (r.case_id in picked ? picked[r.case_id] : r.agent_id);
   const selected = rows.filter((r) => choice(r));
   const points = useMemo(() => [

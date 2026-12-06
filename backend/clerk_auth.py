@@ -49,9 +49,12 @@ def _client_ip(request: Request) -> str:
     """Real client IP. Entries left of the trusted proxies are client-controlled, so count trusted hops from the
     right (CDN edge + load balancer = 2 by default; override with TRUSTED_PROXY_HOPS)."""
     parts = [p.strip() for p in request.headers.get("x-forwarded-for", "").split(",") if p.strip()]
-    hops = int(os.environ.get("TRUSTED_PROXY_HOPS", "2") or 0)
-    if parts:
-        return parts[-(hops + 1)] if len(parts) > hops else parts[0]
+    try:
+        hops = max(0, int(os.environ.get("TRUSTED_PROXY_HOPS", "2") or 0))
+    except ValueError:
+        hops = 2
+    if len(parts) > hops:
+        return parts[-(hops + 1)]
     return request.client.host if request.client else ""
 
 

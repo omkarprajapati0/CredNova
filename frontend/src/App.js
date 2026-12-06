@@ -1,4 +1,5 @@
 import "@/App.css";
+import { useEffect } from "react";
 import { toast } from "sonner";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { Show, SignIn, SignUp, useClerk } from "@clerk/react";
@@ -53,15 +54,18 @@ function ProfileError({ onRetry }) {
 
 function Home() {
   const { me, loading, error, refetch, isManager } = useMe();
+  const portal = sessionStorage.getItem("cn-portal");
+  useEffect(() => {
+    if (!me || me.role === "pending" || !portal) return;
+    sessionStorage.removeItem("cn-portal");
+    if ((portal === "manager") !== !!isManager) {
+      toast.info(`${me.email} is a ${isManager ? "Manager" : "Field Agent"} account, so the ${isManager ? "Manager" : "Field Agent"} portal was opened.`, { id: "portal-switch" });
+    }
+  }, [me, isManager, portal]);
   if (error && !me) return <ProfileError onRetry={refetch} />;
   if (loading || !me) return <div className="p-8" data-testid="home-loading"><LoadingBlock rows={6} h="h-16" /></div>;
   if (me.role === "pending") return <PendingPage />;
   // Approved users always land on the portal their role allows; a different tab choice only shows a short notice.
-  const portal = sessionStorage.getItem("cn-portal");
-  sessionStorage.removeItem("cn-portal");
-  if (portal && (portal === "manager") !== !!isManager) {
-    toast.info(`${me.email} is a ${isManager ? "Manager" : "Field Agent"} account, so the ${isManager ? "Manager" : "Field Agent"} portal was opened.`, { id: "portal-switch" });
-  }
   return <Navigate to={isManager ? "/manager" : "/agent"} replace />;
 }
 

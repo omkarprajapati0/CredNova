@@ -521,6 +521,10 @@ async def refund(payment_id: str, body: RefundIn, member: dict = Depends(require
     await db.loans.update_one({"id": case["loan_id"]}, {"$set": {"outstanding": bal}})
     await add_activity(case["id"], "payment", f"Payment ₹{p['amount']:,.0f} refunded", member, {"text": body.reason})
     await audit(member, "payment.refund", "payment", payment_id, {"amount": p["amount"], "reason": body.reason})
+    try:
+        await analyse_case(case["id"], member, use_llm=False)
+    except Exception:
+        logging.getLogger(__name__).exception("Re-score after refund failed for %s", case["id"])
     return {"ok": True, "new_balance": bal}
 
 # ---------- reminders & histories ----------
