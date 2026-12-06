@@ -1,5 +1,5 @@
 import "@/App.css";
-import { useState } from "react";
+import { toast } from "sonner";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { Show, SignIn, SignUp, useClerk } from "@clerk/react";
 import { Button } from "@/components/ui/button";
@@ -8,7 +8,7 @@ import { useTheme } from "@/lib/theme";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
 import { MeProvider, GpsProvider, useMe } from "@/context/AppContext";
 import AppShell from "@/components/layout/AppShell";
-import { ErrorState, LoadingBlock } from "@/components/common";
+import { LoadingBlock } from "@/components/common";
 import AuthLayout from "@/pages/AuthLayout";
 import PendingPage from "@/pages/PendingPage";
 import ManagerDashboard from "@/pages/ManagerDashboard";
@@ -28,26 +28,22 @@ import PublicPay from "@/pages/PublicPay";
 function Gate({ allow, children }) {
   const { me, loading, error, refetch } = useMe();
   if (loading) return <div className="p-8"><LoadingBlock rows={6} h="h-16" /></div>;
-  if (error) return <div className="p-8"><ErrorState message="Could not load your profile." onRetry={refetch} /></div>;
+  if (error && !me) return <ProfileError onRetry={refetch} />;
   if (me.role === "pending") return <PendingPage />;
   if (allow && !allow.includes(me.role)) return <Navigate to="/" replace />;
   return children;
 }
 
-function PortalMismatch({ chosen, onContinue }) {
-  const { me, isManager } = useMe();
+function ProfileError({ onRetry }) {
   const { signOut } = useClerk();
-  const actual = isManager ? "Manager" : "Field Agent";
   return (
     <div className="grid min-h-screen place-items-center p-6">
-      <div className="glass max-w-md p-8 text-center" data-testid="portal-mismatch-card">
-        <h1 className="text-xl font-bold text-white">This is a {actual} account</h1>
-        <p className="mt-2 text-sm text-slate-400">
-          You chose the <b className="text-slate-200">{chosen === "agent" ? "Field Agent" : "Manager"}</b> portal, but <b className="text-slate-200">{me.email}</b> has the role <b className="text-slate-200">{me.role_label}</b>. Roles are set by a Level 2 manager.
-        </p>
+      <div className="glass max-w-md p-8 text-center" data-testid="profile-error-card">
+        <h1 className="text-xl font-bold text-white">We couldn't open your account</h1>
+        <p className="mt-2 text-sm text-slate-400">You're signed in, but your profile didn't load. This is usually a brief connection problem.</p>
         <div className="mt-6 flex justify-center gap-2">
-          <Button onClick={onContinue} className="bg-violet-600 hover:bg-violet-500" data-testid="portal-continue-btn">Continue as {actual}</Button>
-          <Button variant="ghost" onClick={() => { sessionStorage.removeItem("cn-portal"); signOut({ redirectUrl: "/sign-in" }); }} data-testid="portal-signout-btn">Use another account</Button>
+          <Button onClick={onRetry} className="bg-violet-600 hover:bg-violet-500" data-testid="profile-retry-btn">Try again</Button>
+          <Button variant="ghost" onClick={() => { sessionStorage.removeItem("cn-portal"); signOut({ redirectUrl: "/sign-in" }); }} data-testid="profile-signout-btn">Sign out</Button>
         </div>
       </div>
     </div>
@@ -55,16 +51,17 @@ function PortalMismatch({ chosen, onContinue }) {
 }
 
 function Home() {
-  const { me, loading, isManager } = useMe();
-  const [portal, setPortal] = useState(() => sessionStorage.getItem("cn-portal"));
-  if (loading || !me) return <div className="p-8"><LoadingBlock rows={6} h="h-16" /></div>;
+  const { me, loading, error, refetch, isManager } = useMe();
+  if (error && !me) return <ProfileError onRetry={refetch} />;
+  if (loading || !me) return <div className="p-8" data-testid="home-loading"><LoadingBlock rows={6} h="h-16" /></div>;
   if (me.role === "pending") return <PendingPage />;
-  const target = isManager ? "/manager" : "/agent";
+  // Approved users always land on the portal their role allows; a different tab choice only shows a short notice.
+  const portal = sessionStorage.getItem("cn-portal");
+  sessionStorage.removeItem("cn-portal");
   if (portal && (portal === "manager") !== !!isManager) {
-    return <PortalMismatch chosen={portal} onContinue={() => { sessionStorage.removeItem("cn-portal"); setPortal(null); }} />;
+    toast.info(`${me.email} is a ${isManager ? "Manager" : "Field Agent"} account, so the ${isManager ? "Manager" : "Field Agent"} portal was opened.`, { id: "portal-switch" });
   }
-  if (portal) sessionStorage.removeItem("cn-portal");
-  return <Navigate to={target} replace />;
+  return <Navigate to={isManager ? "/manager" : "/agent"} replace />;
 }
 
 const M = ["manager_l1", "manager_l2"];

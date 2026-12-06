@@ -14,7 +14,7 @@ export function MeProvider({ children }) {
   useEffect(() => {
     if (last.current !== userId) { qc.clear(); last.current = userId; }
   }, [userId, qc]);
-  const q = useQuery({ queryKey: ["me", userId], queryFn: async () => (await api.get("/me")).data, retry: 2, staleTime: 30000 });
+  const q = useQuery({ queryKey: ["me", userId], queryFn: async () => (await api.get("/me")).data, retry: 3, retryDelay: (n) => Math.min(1000 * 2 ** n, 5000), staleTime: 30000 });
   const me = q.data;
   const value = {
     me,

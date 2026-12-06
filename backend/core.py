@@ -1,5 +1,7 @@
 import os
+import time
 import uuid
+import asyncio
 import logging
 from datetime import datetime, timezone, date
 
@@ -89,6 +91,14 @@ def _clerk_user(user_id: str) -> dict:
     return r.json()
 
 
+_ADMIN_CHECKED: dict[str, float] = {}
+
+
+async def _clerk_profile(user_id: str) -> dict:
+    """Fetch the Clerk profile off the event loop so a slow Clerk call never freezes other requests."""
+    return _profile_from_clerk(await asyncio.to_thread(_clerk_user, user_id))
+
+
 def _profile_from_clerk(cu: dict) -> dict:
     admins = {e.strip().lower() for e in os.environ.get("ADMIN_EMAIL", "").split(",") if e.strip()}
     emails = cu.get("email_addresses") or []
@@ -102,7 +112,11 @@ async def current_member(user: dict = Depends(require_user)) -> dict:
     uid = user["user_id"]
     member = await db.users.find_one({"user_id": uid}, {"_id": 0})
     if member is None or not member.get("role"):
-        prof = _profile_from_clerk(_clerk_user(uid))
+        try:
+            prof = await _clerk_profile(uid)
+        except requests.RequestException:
+            logger.exception("Clerk profile lookup failed for %s", uid)
+            raise HTTPException(503, "Sign-in service is busy, please try again in a moment")
         role = "manager_l2" if prof["is_admin"] else DEFAULT_ROLE
         await db.users.update_one({"user_id": uid, "role": {"$in": [None, ""]}}, {"$set": {"role": role}})
         member = await db.users.find_one_and_update(
@@ -114,10 +128,14 @@ async def current_member(user: dict = Depends(require_user)) -> dict:
         await db.users.update_one({"user_id": uid}, {"$set": {"env": ENV}})
     if effective_role(member["role"]) == "pending":
         # An ADMIN_EMAIL user who first signed in before being listed (or before verifying) is promoted here.
-        try:
-            prof = _profile_from_clerk(_clerk_user(uid))
-        except requests.RequestException:
-            prof = {"is_admin": False}
+        # Checked at most every 20 s per user, so the waiting page's polling doesn't hammer Clerk.
+        prof = {"is_admin": False}
+        if time.monotonic() - _ADMIN_CHECKED.get(uid, -1e9) > 20:
+            _ADMIN_CHECKED[uid] = time.monotonic()
+            try:
+                prof = await _clerk_profile(uid)
+            except requests.RequestException:
+                pass
         if prof["is_admin"]:
             member = await db.users.find_one_and_update({"user_id": uid}, {"$set": {"role": "manager_l2"}},
                                                         projection={"_id": 0}, return_document=ReturnDocument.AFTER)

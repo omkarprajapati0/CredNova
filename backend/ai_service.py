@@ -70,7 +70,7 @@ async def analyse_case(case_id: str, actor: dict | None = None, use_llm: bool = 
     await db.risk_assessments.insert_one(dict(assessment))
     await db.recovery_cases.update_one({"id": case_id}, {"$set": {
         "risk_score": result["risk_score"], "risk_category": result["risk_category"], "priority": result["priority"],
-        "missed_emis": result["missed_emis"], "recommended_action": result["recommended_action"],
+        "missed_emis": result["missed_emis"], "risk_confidence": result["confidence"], "recommended_action": result["recommended_action"],
         "recommended_channel": result["recommended_channel"], "next_best_action": result["next_best_action"],
         "ai_status": ai_status, "ai_recommendation": ai.get("recommendation", ""), "ai_opportunity": ai.get("opportunity", ""),
         "last_assessed_at": assessment["created_at"], "updated_at": now_iso()}})

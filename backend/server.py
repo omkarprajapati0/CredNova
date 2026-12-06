@@ -92,6 +92,23 @@ app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.envi
                    allow_methods=["*"], allow_headers=["*"])
 
 
+async def rescore_on_model_upgrade():
+    """When the risk model version changes, re-score every open case once (deterministic part only, no AI calls)."""
+    from risk_engine import MODEL_VERSION
+    from ai_service import analyse_case
+    doc = await db.settings.find_one({"key": "risk_model_version"}, {"_id": 0})
+    if doc and doc.get("value") == MODEL_VERSION:
+        return
+    ids = [c["id"] for c in await db.recovery_cases.find({"status": {"$nin": ["closed"]}}, {"_id": 0, "id": 1}).to_list(20000)]
+    for cid in ids:
+        try:
+            await analyse_case(cid, None, use_llm=False)
+        except Exception:  # one bad record must not stop the upgrade
+            logging.getLogger(__name__).exception("Re-score failed for case %s", cid)
+    await db.settings.update_one({"key": "risk_model_version"}, {"$set": {"value": MODEL_VERSION}}, upsert=True)
+    logging.getLogger(__name__).info("Re-scored %d cases with risk model %s", len(ids), MODEL_VERSION)
+
+
 async def backfill_case_geo():
     """Keep each case at its PIN area centre (fills unmapped cases and picks up dataset updates)."""
     async for c in db.recovery_cases.find({}, {"_id": 0, "id": 1, "pin_code": 1, "lat": 1, "lng": 1}):
@@ -106,6 +123,7 @@ async def startup():
         await db.users.update_many({"role": old}, {"$set": {"role": new}})
     await ensure_indexes()
     await backfill_case_geo()
+    asyncio.create_task(rescore_on_model_upgrade())
     app.state.seed_task = asyncio.create_task(seed_demo())
 
 

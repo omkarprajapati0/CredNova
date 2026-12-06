@@ -87,12 +87,22 @@ function RiskConfig() {
     catch (e) { toast.error(apiError(e)); } finally { setBusy(false); }
   };
   return (
-    <GlassCard title="AI risk engine (model riq-det-1.0)" icon={SlidersHorizontal} testId="risk-config-card">
-      <p className="mb-4 text-xs text-slate-400">Score = Σ weight × factor, each factor normalised to 0–1 (value ÷ cap, capped at 1). Payment history: share of missed instalments (P/M) or Good 0.1 / Average 0.5 / Poor 0.9. Interactions: 0.6 × negative-call ratio + 0.4 × sentiment (neg 1, neutral 0.5, pos 0). The LLM only supplies sentiment and text; it never sets the score.</p>
+    <GlassCard title="AI risk engine (model riq-det-2.0)" icon={SlidersHorizontal} testId="risk-config-card">
+      <div className="mb-4 space-y-1.5 text-xs text-slate-400" data-testid="risk-model-explainer">
+        <p>Score = Σ weight × factor, each factor 0–1. Every factor shows its own reason on the case page, and each score has a confidence level based on how much evidence exists.</p>
+        <ul className="list-disc space-y-0.5 pl-4">
+          <li><b className="text-slate-300">Days past due</b>: follows RBI buckets (SMA-0 to NPA); reaches 1 at the &ldquo;Dpd full&rdquo; day count.</li>
+          <li><b className="text-slate-300">Recent missed EMIs</b>: last &ldquo;Recent window&rdquo; EMIs, the latest counting most (&ldquo;Recency decay&rdquo; 0–1, lower = focus on latest). <b className="text-slate-300">Payment track record</b>: overall miss share, or Good/Average/Poor.</li>
+          <li><b className="text-slate-300">Promise reliability</b>: broken vs kept promises, smoothed so one promise isn&apos;t over-read; overdue open promises add risk.</li>
+          <li><b className="text-slate-300">Reachability</b>: recent calls that didn&apos;t reach the customer (wrong number counts double). <b className="text-slate-300">Willingness</b>: refusals vs promises on reached calls, plus note sentiment.</li>
+          <li><b className="text-slate-300">Repayment progress</b>: share of original dues still unpaid (neutral for cases under 15 days old). <b className="text-slate-300">Amount at stake</b>: outstanding on a log scale up to &ldquo;Amount cap&rdquo;.</li>
+          <li>Fully recovered cases score 0. The LLM only supplies sentiment and text; it never sets the score.</li>
+        </ul>
+      </div>
       <fieldset disabled={!isL2} className="space-y-4">
         <div><p className="label-xs mb-2">Weights (sum {sum}{sum !== 100 && " – must be 100"})</p>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{Object.keys(cfg.weights).map((k) => <Field key={k} label={label(k)}><Input type="number" value={cfg.weights[k]} onChange={num("weights", k)} className="h-9 border-slate-700 bg-[#0b1024]" data-testid={`weight-${k}`} /></Field>)}</div></div>
-        <div><p className="label-xs mb-2">Normalisation caps</p>
+        <div><p className="label-xs mb-2">Calibration</p>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{Object.keys(cfg.normalisation).map((k) => <Field key={k} label={label(k)}><Input type="number" value={cfg.normalisation[k]} onChange={num("normalisation", k)} className="h-9 border-slate-700 bg-[#0b1024]" data-testid={`norm-${k}`} /></Field>)}</div></div>
         <div><p className="label-xs mb-2">Risk thresholds</p>
           <div className="grid grid-cols-2 gap-3"><Field label="Low risk up to"><Input type="number" value={cfg.thresholds.low_max} onChange={num("thresholds", "low_max")} className="h-9 border-slate-700 bg-[#0b1024]" data-testid="threshold-low" /></Field>

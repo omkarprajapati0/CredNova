@@ -15,7 +15,12 @@ import { useApi, apiError } from "@/lib/api";
 import { useMe, useGps } from "@/context/AppContext";
 import { inr, fmtDate, fmtDateTime, label } from "@/lib/format";
 
-const FACTOR_LABEL = { dpd: "Days past due", amount: "Outstanding amount", missed_emis: "Missed EMIs", payment_history: "Payment history", broken_promises: "Broken promises", interactions: "Interaction outcomes & sentiment" };
+const FACTOR_LABEL = {
+  dpd: "Days past due", amount: "Outstanding amount", missed_emis: "Missed EMIs", payment_history: "Payment track record", broken_promises: "Broken promises",
+  interactions: "Interaction outcomes & sentiment", recent_misses: "Recent missed EMIs", promise_reliability: "Promise reliability",
+  contactability: "Reachability", willingness: "Willingness to engage", repayment_progress: "Repayment progress", exposure: "Amount at stake",
+};
+const CONF_STYLE = { high: "text-emerald-300 border-emerald-500/40", medium: "text-amber-300 border-amber-500/40", low: "text-red-300 border-red-500/40" };
 
 function RiskPanel({ a, c, onRerun, rerunning }) {
   if (!a) return <GlassCard title="AI Risk Assessment" icon={BrainCircuit}><EmptyState title="Not assessed yet" action={<Button size="sm" onClick={onRerun}>Run analysis</Button>} /></GlassCard>;
@@ -30,6 +35,7 @@ function RiskPanel({ a, c, onRerun, rerunning }) {
         <div className="space-y-1.5">
           <RiskBadge risk={a.risk_category} />
           <div className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${statusTag[1]}`} data-testid="ai-status-tag">{statusTag[0]}</div>
+          {a.confidence && <div className={`ml-1 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold capitalize ${CONF_STYLE[a.confidence]}`} data-testid="risk-confidence-tag" title="How much evidence the score is based on">{a.confidence} confidence</div>}
           <div className="text-[11px] text-slate-500">Model {a.model_version}{a.llm_model ? ` · ${a.llm_model}` : ""} · {fmtDateTime(a.created_at)}</div>
         </div>
       </div>
@@ -38,8 +44,9 @@ function RiskPanel({ a, c, onRerun, rerunning }) {
       <div className="mt-4 space-y-2">
         {Object.entries(a.contributions).sort((x, y) => y[1] - x[1]).map(([k, v]) => (
           <div key={k} className="text-xs">
-            <div className="mb-1 flex justify-between text-slate-400"><span>{FACTOR_LABEL[k]} <span className="text-slate-600">(w {a.weights[k]})</span></span><span className="tnum text-slate-200">+{v}</span></div>
+            <div className="mb-1 flex justify-between text-slate-400"><span>{FACTOR_LABEL[k] || k} <span className="text-slate-600">(w {a.weights[k]})</span></span><span className="tnum text-slate-200">+{v}</span></div>
             <div className="h-1.5 rounded-full bg-slate-800"><div className="h-full rounded-full bg-gradient-to-r from-violet-500 to-fuchsia-500" style={{ width: `${(v / (a.weights[k] || 1)) * 100}%` }} /></div>
+            {a.factor_details?.[k]?.reason && <div className="mt-0.5 text-[10px] text-slate-500" data-testid={`factor-reason-${k}`}>{a.factor_details[k].reason}</div>}
           </div>
         ))}
       </div>
