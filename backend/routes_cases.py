@@ -1,0 +1,519 @@
+import csv
+import io
+import re
+import hashlib
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, BackgroundTasks, Query
+from pydantic import BaseModel, Field, EmailStr, field_validator
+
+from core import (db, new_id, now_iso, ROLES, ROLE_LABELS, RANK, IN_ENV, effective_role, current_member, require_manager,
+                  require_l2, require_staff, get_case_for, case_scope, audit, add_activity, is_manager, PIN_GEO)
+from case_service import create_case, assign_case, agent_workload, score_agent
+from ai_service import analyse_case
+from risk_engine import get_config, DEFAULT_CONFIG
+from analytics import agent_stats
+
+router = APIRouter(prefix="/api")
+
+# ---------- profile & users ----------
+
+
+@router.get("/me")
+async def me(member: dict = Depends(current_member)):
+    agent = await db.agents.find_one({"user_id": member["user_id"]}, {"_id": 0}) if member["role"] == "agent" else None
+    return {**member, "role_label": ROLE_LABELS[member["role"]], "agent": agent}
+
+
+class ProfileIn(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+    phone: str = Field(default="", max_length=15)
+    notify_email: bool = True
+    notify_inapp: bool = True
+    theme: str = Field(default="dark", pattern="^(dark|midnight)$")
+
+
+@router.put("/me")
+async def update_me(body: ProfileIn, member: dict = Depends(current_member)):
+    if body.phone and not re.fullmatch(r"\+?\d{10,13}", body.phone):
+        raise HTTPException(422, "Phone must be 10-13 digits")
+    await db.users.update_one({"user_id": member["user_id"]}, {"$set": body.model_dump()})
+    await db.agents.update_one({"user_id": member["user_id"]}, {"$set": {"name": body.name, "phone": body.phone}})
+    await audit(member, "profile.update", "profile", member["user_id"])
+    return {"ok": True}
+
+
+class AuthEventIn(BaseModel):
+    event: str = Field(pattern="^(login|logout)$")
+
+
+@router.post("/auth/event")
+async def auth_event(body: AuthEventIn, member: dict = Depends(current_member)):
+    await audit(member, f"auth.{body.event}", "session", member["user_id"])
+    return {"ok": True}
+
+
+@router.get("/users")
+async def list_users(admin: dict = Depends(require_l2)):
+    people = await db.users.find(IN_ENV, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    return {"roles": [{"value": r, "label": ROLE_LABELS[r]} for r in ROLES if RANK[r] <= RANK[admin["role"]]],
+            "users": [{**p, "role": effective_role(p.get("role"))} for p in people]}
+
+
+class RoleIn(BaseModel):
+    role: str
+
+
+@router.patch("/users/{user_id}/role")
+async def set_role(user_id: str, body: RoleIn, admin: dict = Depends(require_l2)):
+    if body.role not in ROLES or RANK[body.role] > RANK[admin["role"]]:
+        raise HTTPException(403, "Not allowed")
+    target = await db.users.find_one({"user_id": user_id, **IN_ENV}, {"_id": 0})
+    if target is None:
+        raise HTTPException(404, "Not found")
+    if (effective_role(target.get("role")) == "manager_l2" and body.role != "manager_l2"
+            and await db.users.count_documents({"role": "manager_l2", **IN_ENV}) <= 1):
+        raise HTTPException(409, "Keep at least one Level 2 manager")
+    await db.users.update_one({"user_id": user_id}, {"$set": {"role": body.role}})
+    if body.role == "agent" and not await db.agents.find_one({"user_id": user_id}):
+        await db.agents.insert_one({"id": new_id(), "user_id": user_id, "name": target.get("name", "Agent"), "email": target.get("email", ""),
+                                    "phone": target.get("phone", ""), "pin_codes": [], "city": "", "capacity": 25, "available": True,
+                                    "is_demo": False, "created_at": now_iso()})
+    await audit(admin, "user.role_change", "profile", user_id, {"from": target.get("role"), "to": body.role})
+    return {"user_id": user_id, "role": body.role}
+
+# ---------- agents ----------
+
+
+class AgentIn(BaseModel):
+    pin_codes: list[str] = []
+    city: str = Field(default="", max_length=60)
+    capacity: int = Field(default=25, ge=1, le=200)
+    available: bool = True
+
+    @field_validator("pin_codes")
+    @classmethod
+    def pins(cls, v):
+        for p in v:
+            if not re.fullmatch(r"\d{6}", p):
+                raise ValueError(f"Invalid PIN code {p}")
+        return v
+
+
+@router.get("/agents")
+async def list_agents(member: dict = Depends(require_manager)):
+    agents = await db.agents.find({}, {"_id": 0}).sort("name", 1).to_list(500)
+    stats = await agent_stats()
+    return [{**a, **stats.get(a["id"], {})} for a in agents]
+
+
+@router.put("/agents/{agent_id}")
+async def update_agent(agent_id: str, body: AgentIn, member: dict = Depends(require_manager)):
+    res = await db.agents.update_one({"id": agent_id}, {"$set": body.model_dump()})
+    if not res.matched_count:
+        raise HTTPException(404, "Agent not found")
+    await audit(member, "agent.update", "agent", agent_id, body.model_dump())
+    return {"ok": True}
+
+
+class AvailabilityIn(BaseModel):
+    available: bool
+
+
+@router.post("/agents/me/availability")
+async def my_availability(body: AvailabilityIn, member: dict = Depends(require_staff)):
+    await db.agents.update_one({"user_id": member["user_id"]}, {"$set": {"available": body.available}})
+    return {"ok": True}
+
+# ---------- cases ----------
+
+SORTABLE = {"priority", "outstanding", "dpd", "risk_score", "created_at", "customer_name", "case_number", "updated_at"}
+CASE_STATUSES = ["new", "assigned", "contacted", "follow_up", "promise_to_pay", "partially_paid", "escalated", "recovered", "closed"]
+AGENT_STATUSES = {"contacted", "follow_up", "escalated"}
+
+
+@router.get("/cases")
+async def list_cases(member: dict = Depends(require_staff), q: str = "", risk: str = "", status: str = "", agent_id: str = "",
+                     unassigned: bool = False, flagged: bool = False, sort: str = "priority", order: str = "desc",
+                     page: int = Query(1, ge=1), page_size: int = Query(10, ge=1, le=200)):
+    f = dict(case_scope(member))
+    if q:
+        rx = {"$regex": re.escape(q), "$options": "i"}
+        f["$or"] = [{"customer_name": rx}, {"loan_number": rx}, {"case_number": rx}, {"customer_code": rx}, {"pin_code": rx}, {"city": rx}]
+    if risk:
+        f["risk_category"] = risk
+    if status == "active":
+        f["status"] = {"$nin": ["recovered", "closed"]}
+    elif status:
+        f["status"] = status
+    if agent_id and is_manager(member):
+        f["assigned_agent_id"] = agent_id
+    if unassigned:
+        f["assigned_agent_id"] = None
+    if flagged:
+        f["flagged"] = True
+    sort_key = sort if sort in SORTABLE else "priority"
+    total = await db.recovery_cases.count_documents(f)
+    items = await db.recovery_cases.find(f, {"_id": 0}).sort(sort_key, -1 if order == "desc" else 1).skip((page - 1) * page_size).limit(page_size).to_list(page_size)
+    counts = {}
+    base = {k: v for k, v in f.items() if k != "risk_category"}
+    for r in ("high", "medium", "low"):
+        counts[r] = await db.recovery_cases.count_documents({**base, "risk_category": r})
+    return {"items": items, "total": total, "page": page, "page_size": page_size, "risk_counts": counts}
+
+
+@router.get("/cases/{case_id}")
+async def case_detail(case_id: str, member: dict = Depends(require_staff)):
+    case = await get_case_for(member, case_id)
+    q = {"case_id": case_id}
+    return {
+        "case": case,
+        "customer": await db.customers.find_one({"id": case["customer_id"]}, {"_id": 0}),
+        "loan": await db.loans.find_one({"id": case["loan_id"]}, {"_id": 0}),
+        "assessment": await db.risk_assessments.find_one(q, {"_id": 0}, sort=[("created_at", -1)]),
+        "timeline": await db.recovery_activities.find(q, {"_id": 0}).sort("created_at", -1).to_list(200),
+        "calls": await db.call_logs.find(q, {"_id": 0}).sort("created_at", -1).to_list(100),
+        "visits": await db.field_visits.find(q, {"_id": 0}).sort("scheduled_at", -1).to_list(100),
+        "promises": await db.promise_to_pay.find(q, {"_id": 0}).sort("created_at", -1).to_list(100),
+        "payments": await db.payments.find(q, {"_id": 0}).sort("created_at", -1).to_list(100),
+        "assignments": await db.case_assignments.find(q, {"_id": 0}).sort("created_at", -1).to_list(50) if is_manager(member) else [],
+    }
+
+
+DATE_FORMATS = ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y")
+
+
+def parse_date(v: str) -> str | None:
+    for fmt in DATE_FORMATS:
+        try:
+            return datetime.strptime(v.strip(), fmt).date().isoformat()
+        except ValueError:
+            pass
+    return None
+
+
+def validate_record(raw: dict) -> tuple[dict, list[str]]:
+    errs, rec = [], {}
+    g = lambda k: (raw.get(k) or "").strip()
+    rec["customer_code"] = g("customer_code")
+    if not rec["customer_code"]:
+        errs.append("Customer ID is missing")
+    rec["customer_name"] = g("customer_name")
+    if not re.fullmatch(r"[A-Za-z][A-Za-z .'-]{1,99}", rec["customer_name"]):
+        errs.append("Customer Name is missing or invalid")
+    rec["loan_number"] = g("loan_number").upper()
+    if not re.fullmatch(r"[A-Z0-9/-]{4,30}", rec["loan_number"]):
+        errs.append("Loan Number is missing or invalid")
+    try:
+        rec["outstanding"] = round(float(g("outstanding").replace(",", "").replace("₹", "")), 2)
+        if rec["outstanding"] <= 0 or rec["outstanding"] > 100000000:
+            errs.append("Outstanding Amount must be between 1 and 10,00,00,000")
+    except ValueError:
+        errs.append("Outstanding Amount is missing or not a number")
+    rec["emi_due_date"] = parse_date(g("emi_due_date")) or ""
+    if not rec["emi_due_date"]:
+        errs.append("EMI Due Date is missing or invalid (use YYYY-MM-DD or DD/MM/YYYY)")
+    try:
+        rec["dpd"] = int(g("dpd"))
+        if not 0 <= rec["dpd"] <= 3650:
+            errs.append("DPD must be between 0 and 3650")
+    except ValueError:
+        errs.append("DPD is missing or not a whole number")
+    phone = re.sub(r"[\s-]", "", g("phone"))
+    phone = phone[3:] if phone.startswith("+91") else phone
+    rec["phone"] = phone
+    if not re.fullmatch(r"[6-9]\d{9}", phone):
+        errs.append("Phone Number must be a valid 10-digit mobile number")
+    rec["email"] = g("email").lower()
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[a-z]{2,}", rec["email"]):
+        errs.append("Email is missing or invalid")
+    rec["pin_code"] = g("pin_code")
+    if not re.fullmatch(r"\d{6}", rec["pin_code"]):
+        errs.append("PIN Code must be 6 digits")
+    rec["payment_history"] = g("payment_history")[:120]
+    return rec, errs
+
+
+HEADER_MAP = {"customerid": "customer_code", "customername": "customer_name", "loannumber": "loan_number",
+              "outstandingamount": "outstanding", "emiduedate": "emi_due_date", "dpd": "dpd", "phonenumber": "phone",
+              "phone": "phone", "email": "email", "pincode": "pin_code", "previouspaymenthistory": "payment_history"}
+REQUIRED = ["customer_code", "customer_name", "loan_number", "outstanding", "emi_due_date", "dpd", "phone", "email", "pin_code", "payment_history"]
+
+
+@router.post("/imports/validate")
+async def validate_import(file: UploadFile = File(...), member: dict = Depends(require_manager)):
+    if not (file.filename or "").lower().endswith(".csv"):
+        raise HTTPException(422, "Only .csv files are accepted")
+    content = await file.read()
+    if len(content) > 2 * 1024 * 1024:
+        raise HTTPException(413, "File is larger than 2 MB")
+    try:
+        text = content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise HTTPException(422, "File must be UTF-8 encoded CSV")
+    reader = csv.DictReader(io.StringIO(text))
+    headers = {re.sub(r"[^a-z]", "", (h or "").lower()): h for h in (reader.fieldnames or [])}
+    mapped = {HEADER_MAP[k]: v for k, v in headers.items() if k in HEADER_MAP}
+    missing = [c for c in REQUIRED if c not in mapped]
+    if missing:
+        raise HTTPException(422, {"message": "Missing required columns", "missing_columns": missing})
+    digest = hashlib.sha256(content).hexdigest()
+    prior = await db.import_batches.find_one({"file_hash": digest, "status": "committed"}, {"_id": 0, "id": 1, "created_at": 1, "file_name": 1})
+    rows, seen_loans = [], {}
+    for i, raw in enumerate(reader, start=2):
+        if i > 5001:
+            raise HTTPException(422, "Maximum 5000 rows per file")
+        rec, errs = validate_record({k: raw.get(v) for k, v in mapped.items()})
+        dup = ""
+        if rec.get("loan_number"):
+            if rec["loan_number"] in seen_loans:
+                dup = f"Duplicate of row {seen_loans[rec['loan_number']]} in this file"
+            elif await db.loans.find_one({"loan_number": rec["loan_number"]}, {"_id": 1}):
+                dup = "Loan number already exists in RecoverIQ"
+            else:
+                seen_loans[rec["loan_number"]] = i
+        existing = await db.customers.find_one({"customer_code": rec.get("customer_code")}, {"_id": 0, "name": 1}) if rec.get("customer_code") else None
+        if existing and existing["name"].lower() != rec.get("customer_name", "").lower():
+            errs.append(f"Customer ID belongs to '{existing['name']}' in RecoverIQ")
+        rows.append({"row": i, "record": rec, "errors": errs, "duplicate": dup,
+                     "status": "error" if errs else "duplicate" if dup else "valid"})
+    if not rows:
+        raise HTTPException(422, "The CSV has no data rows")
+    batch = {"id": new_id(), "file_name": file.filename, "file_hash": digest, "size": len(content), "raw_csv": text,
+             "rows": rows, "status": "validated", "created_by": member["user_id"], "created_by_name": member.get("name"), "created_at": now_iso()}
+    await db.import_batches.insert_one(dict(batch))
+    await audit(member, "csv.upload", "import_batch", batch["id"], {"file": file.filename, "rows": len(rows)})
+    summary = {s: sum(1 for r in rows if r["status"] == s) for s in ("valid", "duplicate", "error")}
+    return {"batch_id": batch["id"], "file_name": file.filename, "total": len(rows), "summary": summary, "rows": rows,
+            "previously_imported": prior}
+
+
+class CommitIn(BaseModel):
+    confirm_reimport: bool = False
+
+
+@router.post("/imports/{batch_id}/commit")
+async def commit_import(batch_id: str, body: CommitIn, member: dict = Depends(require_manager)):
+    batch = await db.import_batches.find_one_and_update({"id": batch_id, "status": "validated"}, {"$set": {"status": "committing"}}, projection={"_id": 0})
+    if not batch:
+        raise HTTPException(409, "This batch was already imported or does not exist")
+    prior = await db.import_batches.find_one({"file_hash": batch["file_hash"], "status": "committed"}, {"_id": 1})
+    if prior and not body.confirm_reimport:
+        await db.import_batches.update_one({"id": batch_id}, {"$set": {"status": "validated"}})
+        raise HTTPException(409, "This exact file was imported before. Confirm to import its new rows again.")
+    imported, skipped, failed, cases = 0, 0, 0, []
+    for r in batch["rows"]:
+        if r["status"] == "error":
+            failed += 1; continue
+        if r["status"] == "duplicate" or await db.loans.find_one({"loan_number": r["record"]["loan_number"]}, {"_id": 1}):
+            skipped += 1; continue
+        case = await create_case(r["record"], member, batch_id=batch_id)
+        imported += 1; cases.append(case["case_number"])
+    summary = {"imported": imported, "skipped_duplicates": skipped, "failed": failed, "case_numbers": cases}
+    await db.import_batches.update_one({"id": batch_id}, {"$set": {"status": "committed", "summary": summary, "committed_at": now_iso()}})
+    await audit(member, "csv.import", "import_batch", batch_id, {k: v for k, v in summary.items() if k != "case_numbers"})
+    return summary
+
+
+@router.get("/imports")
+async def list_imports(member: dict = Depends(require_manager)):
+    return await db.import_batches.find({}, {"_id": 0, "rows": 0, "raw_csv": 0}).sort("created_at", -1).to_list(50)
+
+
+class CaseIn(BaseModel):
+    customer_code: str
+    customer_name: str
+    loan_number: str
+    outstanding: str
+    emi_due_date: str
+    dpd: str
+    phone: str
+    email: str
+    pin_code: str
+    payment_history: str = ""
+
+
+@router.post("/cases")
+async def manual_case(body: CaseIn, member: dict = Depends(require_manager)):
+    rec, errs = validate_record({k: str(v) for k, v in body.model_dump().items()})
+    if errs:
+        raise HTTPException(422, "; ".join(errs))
+    if await db.loans.find_one({"loan_number": rec["loan_number"]}, {"_id": 1}):
+        raise HTTPException(409, "Loan number already exists")
+    existing = await db.customers.find_one({"customer_code": rec["customer_code"]}, {"_id": 0, "name": 1})
+    if existing and existing["name"].lower() != rec["customer_name"].lower():
+        raise HTTPException(409, f"Customer ID belongs to '{existing['name']}'")
+    return await create_case(rec, member)
+
+
+class CaseEditIn(BaseModel):
+    customer_name: str = Field(min_length=2, max_length=100)
+    phone: str
+    email: EmailStr
+    pin_code: str
+    dpd: int = Field(ge=0, le=3650)
+    emi_due_date: str
+
+
+@router.put("/cases/{case_id}")
+async def edit_case(case_id: str, body: CaseEditIn, member: dict = Depends(require_manager)):
+    case = await get_case_for(member, case_id)
+    if not re.fullmatch(r"[6-9]\d{9}", body.phone) or not re.fullmatch(r"\d{6}", body.pin_code) or not parse_date(body.emi_due_date):
+        raise HTTPException(422, "Invalid phone, PIN code or date")
+    geo = PIN_GEO.get(body.pin_code)
+    upd = {**body.model_dump(), "email": str(body.email).lower(), "emi_due_date": parse_date(body.emi_due_date),
+           "city": geo[0] if geo else "", "lat": geo[1] if geo else None, "lng": geo[2] if geo else None, "updated_at": now_iso()}
+    await db.recovery_cases.update_one({"id": case_id}, {"$set": upd})
+    await db.customers.update_one({"id": case["customer_id"]}, {"$set": {"name": body.customer_name, "phone": body.phone, "email": upd["email"], "pin_code": body.pin_code}})
+    await db.loans.update_one({"id": case["loan_id"]}, {"$set": {"dpd": body.dpd, "emi_due_date": upd["emi_due_date"]}})
+    await add_activity(case_id, "case_update", "Customer details updated", member)
+    await audit(member, "case.update", "recovery_case", case_id, {"fields": list(body.model_dump().keys())})
+    await analyse_case(case_id, member, use_llm=False)
+    return {"ok": True}
+
+
+@router.delete("/cases/{case_id}")
+async def delete_case(case_id: str, member: dict = Depends(require_l2)):
+    case = await get_case_for(member, case_id)
+    if await db.payments.count_documents({"case_id": case_id, "status": "successful"}):
+        raise HTTPException(409, "Cases with verified payments cannot be deleted; close the case instead")
+    for coll in ("recovery_activities", "call_logs", "field_visits", "promise_to_pay", "payments", "risk_assessments", "case_assignments"):
+        await db[coll].delete_many({"case_id": case_id})
+    await db.recovery_cases.delete_one({"id": case_id})
+    await db.loans.delete_one({"id": case["loan_id"]})
+    if not await db.recovery_cases.count_documents({"customer_id": case["customer_id"]}):
+        await db.customers.delete_one({"id": case["customer_id"]})
+    await audit(member, "case.delete", "recovery_case", case_id, {"case_number": case["case_number"]})
+    return {"ok": True}
+
+
+class StatusIn(BaseModel):
+    status: str
+    note: str = Field(default="", max_length=500)
+
+
+@router.patch("/cases/{case_id}/status")
+async def update_status(case_id: str, body: StatusIn, member: dict = Depends(require_staff)):
+    case = await get_case_for(member, case_id)
+    if body.status not in CASE_STATUSES:
+        raise HTTPException(422, "Unknown status")
+    if not is_manager(member) and body.status not in AGENT_STATUSES:
+        raise HTTPException(403, "Agents can set Contacted, Follow-up or Escalated only")
+    if body.status in ("recovered", "closed") and body.status == "recovered" and case["outstanding"] > 0:
+        raise HTTPException(409, "A case is marked Recovered automatically once verified payments clear the balance")
+    upd = {"status": body.status, "updated_at": now_iso()}
+    if body.status == "closed":
+        upd["closed_at"] = now_iso()
+    await db.recovery_cases.update_one({"id": case_id}, {"$set": upd})
+    await add_activity(case_id, "status", f"Status changed {case['status']} → {body.status}", member, {"text": body.note})
+    await audit(member, "case.close" if body.status == "closed" else "case.status", "recovery_case", case_id,
+                {"from": case["status"], "to": body.status})
+    return {"ok": True}
+
+
+@router.post("/cases/{case_id}/analyse")
+async def reanalyse(case_id: str, member: dict = Depends(require_staff)):
+    await get_case_for(member, case_id)
+    a = await analyse_case(case_id, member, use_llm=True)
+    await audit(member, "ai.risk_analysis", "recovery_case", case_id, {"score": a["risk_score"], "ai_status": a["ai_status"]})
+    return a
+
+
+@router.get("/cases/{case_id}/assessments")
+async def assessments(case_id: str, member: dict = Depends(require_staff)):
+    await get_case_for(member, case_id)
+    return await db.risk_assessments.find({"case_id": case_id}, {"_id": 0}).sort("created_at", -1).to_list(30)
+
+# ---------- allocation ----------
+
+
+@router.get("/allocation/recommendations")
+async def recommendations(member: dict = Depends(require_manager), case_ids: str = "", limit: int = Query(20, le=100)):
+    f = {"id": {"$in": case_ids.split(",")}} if case_ids else {"assigned_agent_id": None, "status": {"$nin": ["recovered", "closed"]}}
+    cases = await db.recovery_cases.find(f, {"_id": 0}).sort("priority", -1).limit(limit).to_list(limit)
+    agents = await db.agents.find({"available": True}, {"_id": 0}).to_list(500)
+    stats = await agent_stats()
+    load = {a["id"]: await agent_workload(a["id"]) for a in agents}
+    out = []
+    for c in cases:
+        options = []
+        for a in agents:
+            if load[a["id"]] >= a.get("capacity", 25) or a["id"] == c.get("assigned_agent_id"):
+                continue
+            s, reasons = score_agent(a, c, load[a["id"]], stats.get(a["id"], {}).get("collection_rate", 0) / 100)
+            options.append({"agent_id": a["id"], "agent_name": a["name"], "score": s, "reasons": reasons, "workload": load[a["id"]], "capacity": a.get("capacity", 25)})
+        options.sort(key=lambda o: o["score"], reverse=True)
+        out.append({"case": c, "options": options[:3]})
+    return out
+
+
+class AssignIn(BaseModel):
+    case_id: str
+    agent_id: str
+    reason: str = Field(default="", max_length=300)
+    source: str = Field(default="manual", pattern="^(manual|recommended)$")
+
+
+@router.post("/allocation/assign")
+async def assign(body: AssignIn, member: dict = Depends(require_manager)):
+    case = await get_case_for(member, body.case_id)
+    agent = await db.agents.find_one({"id": body.agent_id}, {"_id": 0})
+    if not agent:
+        raise HTTPException(404, "Agent not found")
+    if await agent_workload(agent["id"]) >= agent.get("capacity", 25):
+        raise HTTPException(409, f"{agent['name']} is at full capacity")
+    return await assign_case(case, agent, member, body.reason, body.source)
+
+
+@router.get("/allocation/history")
+async def assignment_history(member: dict = Depends(require_manager), case_id: str = "", agent_id: str = ""):
+    f = {}
+    if case_id:
+        f["case_id"] = case_id
+    if agent_id:
+        f["$or"] = [{"new_agent_id": agent_id}, {"previous_agent_id": agent_id}]
+    return await db.case_assignments.find(f, {"_id": 0}).sort("created_at", -1).to_list(200)
+
+# ---------- settings ----------
+
+
+@router.get("/settings/risk")
+async def get_risk(member: dict = Depends(require_staff)):
+    return {"config": await get_config(), "defaults": DEFAULT_CONFIG}
+
+
+class RiskConfigIn(BaseModel):
+    weights: dict[str, float]
+    thresholds: dict[str, int]
+    normalisation: dict[str, float]
+    llm: dict
+
+
+@router.put("/settings/risk")
+async def put_risk(body: RiskConfigIn, member: dict = Depends(require_l2)):
+    if set(body.weights) != set(DEFAULT_CONFIG["weights"]) or abs(sum(body.weights.values()) - 100) > 0.01 or min(body.weights.values()) < 0:
+        raise HTTPException(422, "Weights must cover every factor, be non-negative and sum to 100")
+    t = body.thresholds
+    if not (0 < t.get("low_max", 0) < t.get("medium_max", 0) < 100):
+        raise HTTPException(422, "Thresholds must satisfy 0 < low_max < medium_max < 100")
+    if set(body.normalisation) != set(DEFAULT_CONFIG["normalisation"]) or min(body.normalisation.values()) <= 0:
+        raise HTTPException(422, "Normalisation caps must be positive")
+    llm = {k: body.llm.get(k, DEFAULT_CONFIG["llm"][k]) for k in DEFAULT_CONFIG["llm"]}
+    if llm["provider"] not in ("anthropic", "openai", "gemini") or len(str(llm["prompt_template"])) > 3000:
+        raise HTTPException(422, "Invalid AI provider or prompt too long")
+    value = {"weights": body.weights, "thresholds": t, "normalisation": body.normalisation, "llm": llm}
+    await db.settings.update_one({"key": "risk_config"}, {"$set": {"value": value, "updated_at": now_iso(), "updated_by": member["user_id"]}}, upsert=True)
+    await audit(member, "settings.risk_config", "settings", "risk_config", {"weights": body.weights, "thresholds": t})
+    return {"ok": True}
+
+
+@router.post("/settings/risk/rescore")
+async def rescore_all(bg: BackgroundTasks, member: dict = Depends(require_l2)):
+    ids = [c["id"] for c in await db.recovery_cases.find({"status": {"$nin": ["closed"]}}, {"_id": 0, "id": 1}).to_list(10000)]
+
+    async def run():
+        for cid in ids:
+            await analyse_case(cid, member, use_llm=False)
+    bg.add_task(run)
+    await audit(member, "ai.rescore_all", "settings", "risk_config", {"cases": len(ids)})
+    return {"queued": len(ids)}

@@ -1,0 +1,117 @@
+{
+  "name": "RecoverIQ",
+  "description": "AI-Powered Debt Recovery & Collection Management Platform; Operations Managers and Field Recovery Agents on Desktop & Mobile (India locale: ₹ INR, Lakh/Cr support, DD/MM/YYYY)",
+  "build_now": "Deliver Manager & Agent dashboards with gradient KPI tiles, Risk donut, Leaflet overdue map, Case Management with allocation & AI scores, and interactive Public Payment sandbox.",
+  "tokens": {
+    "colors": {
+      "primary": "#8b5cf6",
+      "on-primary": "#ffffff",
+      "primary-container": "#2e1065",
+      "on-primary-container": "#e9d5ff",
+      "background": "#070b19",
+      "surface": "#0d1329",
+      "surface-container": "#131b38",
+      "on-surface": "#f1f5f9",
+      "on-surface-variant": "#94a3b8",
+      "outline": "#334155",
+      "outline-variant": "#1e293b",
+      "error": "#ef4444",
+      "on-error": "#ffffff",
+      "error-container": "#450a0a",
+      "on-error-container": "#fca5a5",
+      "success-container": "#052e16",
+      "on-success-container": "#86efac",
+      "warning-container": "#451a03",
+      "on-warning-container": "#fdba74",
+      "info-container": "#082f49",
+      "on-info-container": "#7dd3fc",
+      "chart-1": "#8b5cf6",
+      "chart-2": "#10b981",
+      "chart-3": "#3b82f6",
+      "chart-4": "#f59e0b"
+    },
+    "typography": {
+      "headline-lg": {"fontFamily": "Plus Jakarta Sans", "fontSize": "24px", "fontWeight": 600, "lineHeight": 1.25},
+      "headline-md": {"fontFamily": "Plus Jakarta Sans", "fontSize": "18px", "fontWeight": 600, "lineHeight": 1.35},
+      "body-md": {"fontFamily": "Plus Jakarta Sans", "fontSize": "14px", "fontWeight": 400, "lineHeight": 1.5},
+      "label-lg": {"fontFamily": "Plus Jakarta Sans", "fontSize": "14px", "fontWeight": 500, "lineHeight": 1.4},
+      "label-md": {"fontFamily": "Plus Jakarta Sans", "fontSize": "12px", "fontWeight": 500, "lineHeight": 1.4},
+      "number-lg": {"fontFamily": "Plus Jakarta Sans", "fontSize": "26px", "fontWeight": 700, "lineHeight": 1.2, "fontFeature": "tnum"},
+      "body-lg": {"fontFamily": "Plus Jakarta Sans", "fontSize": "16px", "fontWeight": 400, "lineHeight": 1.6},
+      "display-lg": {"fontFamily": "Plus Jakarta Sans", "fontSize": "36px", "fontWeight": 700, "lineHeight": 1.15}
+    },
+    "rounded": {"sm": "6px", "md": "12px", "lg": "16px", "full": "9999px"},
+    "spacing": {"base": "4px", "sm": "8px", "md": "16px", "lg": "24px", "xl": "32px", "control": "38px", "row": "48px", "content-max": "1440px"},
+    "components": {
+      "button-primary": {"backgroundColor": "#8b5cf6", "textColor": "#ffffff", "rounded": "10px", "height": "38px"},
+      "button-secondary": {"backgroundColor": "#131b38", "textColor": "#f1f5f9", "rounded": "10px", "height": "38px"},
+      "input": {"backgroundColor": "#0b1024", "textColor": "#f1f5f9", "rounded": "10px", "height": "38px"},
+      "nav-item-active": {"backgroundColor": "linear-gradient(135deg, #7c3aed 0%, #6366f1 100%)", "textColor": "#ffffff", "rounded": "10px"},
+      "table-header": {"backgroundColor": "#0f172a", "textColor": "#94a3b8", "height": "42px"},
+      "table-row": {"backgroundColor": "transparent", "textColor": "#f1f5f9", "height": "48px"},
+      "badge-status": {"backgroundColor": "#052e16", "textColor": "#86efac", "rounded": "9999px"}
+    }
+  },
+  "guidelines": {
+    "overview": [
+      "Category: Fintech & Debt Recovery Operations; sub-category: AI-Powered Collections & Agent Fleet Management.",
+      "Users and usage: Operations Managers on desktop tracking portfolio risk, dunning SLAs and allocation; Field Agents on mobile reviewing assigned debtors, logging calls/visits and recording PTP.",
+      "What suits it: Dark navy executive aesthetic, solid neon gradient KPI cards with sparklines, glowing glass panels, high-contrast badges, real-time map clustering.",
+      "Concept: Neural Recovery Trail - clean telemetry data trails from overdue notice to verified UPI settlement. Brand moment: Dark navy sign-in with glowing purple aurora and Live Audit pulse.",
+      "User choices: Premium dark navy background (#070b19), neon purple/blue accents, green recovered, red high-risk, orange medium-risk, glassmorphism cards, glowing borders.",
+      "This design is deliberate: its fonts, colours, flat surfaces, spacing and calm motion take precedence over generic visual defaults."
+    ],
+    "colors": [
+      "Deep navy base (#070b19, #0d1329, #131b38) paired with neon violet (#8b5cf6), electric cyan (#38bdf8), emerald (#10b981), amber (#f59e0b), and crimson (#ef4444).",
+      "The primary marks active views, primary actions, and risk telemetry; glowing accents indicate real-time AI priority scoring.",
+      "Statuses: Paid/Settled mapped to success (#10b981), PTP/Promise-to-Pay and Medium-Risk mapped to warning (#f59e0b), Overdue/Critical/High-Risk mapped to error (#ef4444), In-Progress/Assigned mapped to info (#38bdf8), and Pending/Unassigned mapped to neutral (#94a3b8)."
+    ],
+    "typography": [
+      "Plus Jakarta Sans from Google Fonts at 400, 500, 600 and 700: sharp geometric modern fintech character with high legibility at 12px for badges and dense financial figures.",
+      "Labels 12px in on-surface-variant (#94a3b8). Amounts in Indian Rupee format (₹ Lakhs/Crores or ₹xx,xxx) with tabular numerals (tnum), upright and right-aligned in tables; Case IDs left-aligned."
+    ],
+    "layout": [
+      "Navigation: 260px collapsible dark sidebar with glowing purple active indicators, top app bar with global quick search, role switcher (Manager / Agent), notifications bell, and profile drawer.",
+      "Content up to 1440px with 20px gutters; page header with breadcrumb and primary action button (e.g., '+ Allocate Cases', 'Log Visit'); 4px spacing grid.",
+      "Breakpoints: desktop from 1024px; tablet 768 to 1023px; phone below 768px with sticky bottom tab bar for Field Agents (My Cases, Schedule, Map, Log Action, Profile)."
+    ],
+    "elevation_and_depth": [
+      "Glassmorphic panels with background: rgba(13, 19, 41, 0.7), backdrop-filter: blur(12px), border: 1px solid rgba(255, 255, 255, 0.08), subtle hover glow (box-shadow: 0 0 20px rgba(139, 92, 246, 0.15))."
+    ],
+    "shapes": [
+      "12px corners on cards and panels; 10px on buttons and inputs; 16px on modal dialogs; fully round for pills, counters, and agent avatars."
+    ],
+    "components": [
+      "States: hover lifts card 2px with purple rim highlight; focus shows 2px neon ring; active nav button has purple gradient background and left border neon accent.",
+      "Names: Debtor and Agent names wrap to two lines max; Loan Account Numbers (LAN) stay single-line with copy button; Amounts styled bold tabular.",
+      "Tables: Dark transparent rows with 1px border-b #1e293b, alternating hover effect #131b38, sticky header with #0f172a solid background.",
+      "Status pills: Compact 24px height, uppercase 11px font-semibold, pill background tinted 15% opacity with solid text color.",
+      "Filter bars: Global search box with slash shortcut, Risk filter dropdown (High, Medium, Low), Overdue bucket (30, 60, 90+ DPD), Agent multi-select.",
+      "Key numbers: Reference style 4-column gradient hero tiles (Total Active Cases in Indigo/Purple, Outstanding Dues in Amber/Rose, Recovered Today in Emerald, Collection Rate in Cyan) with sparklines.",
+      "Charts: Recharts Dark theme: glowing area chart for 7D/30D/90D recovery trends, donut chart with central total for risk distribution, dark Leaflet map tiles (CartoDB Dark Matter).",
+      "Icons: Lucide-react line icons with 18px stroke. Smooth 150ms transitions.",
+      "Signature: 1. Solid Gradient KPI Tile with inset sparkline and trend badge; 2. AI Propensity-to-Pay Score Meter (0-100 gauge with confidence tag); 3. Interactive Case Timeline showing dialer logs, SMS OTPs, field visits with GPS check-in tags."
+    ],
+    "dos_and_donts": [
+      "Do: strictly follow dark navy palette; use ₹ (INR) format; provide immediate tab toggle between Manager View and Agent View; show live simulated recovery events; provide functional CSV upload preview.",
+      "Don't: use plain white backgrounds, harsh unrounded boxes, generic placeholder lorem ipsum, unformatted large numbers without currency symbols, or non-functional blank buttons."
+    ]
+  },
+  "screens": [
+    "In build order; screen 1 is what the main user sees after signing in.",
+    "1. `/` Manager Dashboard: Executive operations view; answers 'What is our portfolio recovery health today and which high-risk accounts require immediate escalation?'; 4 gradient KPI tiles (Active Cases, Dues ₹, Recovered ₹, Rate %), 7D/30D trend chart, Risk donut, Leaflet overdue map, Overdue Accounts table with AI score; main action 'Upload Cases'.",
+    "2. `/agent` Agent Field Dashboard: Mobile-first field collector view; answers 'Which debtors am I visiting or calling today and how close am I to my recovery target?'; daily KPI strip, Quick Action toolbar (Call, Schedule Visit, Add PTP, Send UPI Link), Assigned Cases list with risk filters, Today's Visit Route Map; main action 'Record Settlement'.",
+    "3. `/cases` Case Management & Allocation: Operations staff; answers 'How are delinquent accounts distributed and which agent has optimal recovery probability?'; multi-filter case ledger, AI smart allocation modal with workload balancing, batch reassign; main action 'Run AI Auto-Allocation'.",
+    "4. `/cases/:id` Case Detail & Audit Trail: Collection agent & compliance; answers 'What is the full interaction history, debt breakdown, and next legal or field step for this account?'; debtor profile, financial breakdown (Principal, Interest, Penalties), unified timeline (dialer recordings, notices, PTPs), call logger, visit planner; main action 'Generate UPI Payment Link'.",
+    "5. `/pay/:token` Public Debtor Payment Sandbox: Debtor customer view; answers 'How can I easily settle my overdue amount or request an EMI plan?'; authentic bank-grade dark/clean settlement page with UPI QR code, payment breakdown, instant receipt generator; main action 'Pay ₹ Outstanding Now'.",
+    "6. `/analytics` Analytics & Recovery Performance: Leadership; answers 'Which dunning channels, regions, and agent cohorts are delivering the highest recovery yield?'; cohort analysis, agent leaderboard, SLA compliance rate, settlement vs write-off ratios; main action 'Export PDF Report'."
+  ],
+  "first_run": [
+    "Demo data: 24 realistic Indian enterprise loan accounts (HDFC, Bajaj Finance, ICICI borrower personas) across Mumbai, Bengaluru, Delhi NCR, Pune, Chennai; amounts in ₹25,000 to ₹18,50,000; DPD buckets 30, 60, 90, 120+; fully populated timelines with call recordings, PTP promises, and field agent GPS coords.",
+    "The sign-in page shows RecoverIQ neural shield emblem, demo quick-login pills ('Login as Recovery Manager' / 'Login as Field Officer'), and real-time security badges (ISO 27001, RBI Digital Lending Compliant)."
+  ],
+  "customer_pages": [
+    "Public Payment Sandbox (`/pay/:token`): One-click mobile-responsive settlement portal showing verified lender credentials, transparent fee waiver option (OTS - One Time Settlement discount), dynamic UPI QR code generator, payment proof upload, and instant downloadable NOC / settlement letter.",
+    "Trust from checkable facts: 256-bit encryption badge, RBI fair practices code adherence notice, Toll-free grievance helpline 1800-RECOVER, and instant SMS receipt confirmation."
+  ]
+}

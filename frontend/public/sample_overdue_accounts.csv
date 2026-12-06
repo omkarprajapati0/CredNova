@@ -1,0 +1,8 @@
+Customer ID,Customer Name,Loan Number,Outstanding Amount,EMI Due Date,DPD,Phone Number,Email,PIN Code,Previous Payment History
+CUST-9001,Harish Bhatt,LN9001001,85000,2026-10-15,52,9876543210,harish.bhatt@example.com,400601,"P,P,M,P,M,M"
+CUST-9002,Leela Menon,LN9001002,42000,05/11/2026,31,9823456789,leela.menon@example.com,400703,Average
+CUST-9003,Gaurav Saxena,LN9001003,215000,2026-07-20,139,9812345678,gaurav.saxena@example.com,421301,"M,M,M,P,M,M"
+CUST-9004,Tanvi Kapoor,LN9001004,18000,2026-11-20,16,9898989898,tanvi.kapoor@example.com,400053,Good
+CUST-9005,Rakesh Yadav,LN9001005,64000,2026-09-02,95,9765432109,rakesh.yadav@example.com,411038,Poor
+CUST-9006,Ishaan Malhotra,LN9001003,30000,2026-10-01,66,9988776655,ishaan.m@example.com,400080,"P,M,P,P"
+CUST-9007,,LN9001007,50000,2026-10-01,66,12345,not-an-email,4006,Good

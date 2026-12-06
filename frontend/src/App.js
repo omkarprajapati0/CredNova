@@ -1,57 +1,92 @@
-import { useEffect } from "react";
 import "@/App.css";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
-import axios from "axios";
-import { HOME } from "@/constants/testIds";
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { Show, SignIn, SignUp } from "@clerk/react";
+import { Toaster } from "@/components/ui/sonner";
+import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
+import { MeProvider, GpsProvider, useMe } from "@/context/AppContext";
+import AppShell from "@/components/layout/AppShell";
+import { ErrorState, LoadingBlock } from "@/components/common";
+import AuthLayout from "@/pages/AuthLayout";
+import PendingPage from "@/pages/PendingPage";
+import ManagerDashboard from "@/pages/ManagerDashboard";
+import AgentDashboard from "@/pages/AgentDashboard";
+import UploadCases from "@/pages/UploadCases";
+import CaseManagement from "@/pages/CaseManagement";
+import CaseDetail from "@/pages/CaseDetail";
+import Allocation from "@/pages/Allocation";
+import Agents from "@/pages/Agents";
+import Analytics from "@/pages/Analytics";
+import Reports from "@/pages/Reports";
+import AuditLogs from "@/pages/AuditLogs";
+import SettingsPage from "@/pages/Settings";
+import History from "@/pages/History";
+import PublicPay from "@/pages/PublicPay";
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
-const API = `${BACKEND_URL}/api`;
+function Gate({ allow, children }) {
+  const { me, loading, error, refetch } = useMe();
+  if (loading) return <div className="p-8"><LoadingBlock rows={6} h="h-16" /></div>;
+  if (error) return <div className="p-8"><ErrorState message="Could not load your profile." onRetry={refetch} /></div>;
+  if (me.role === "pending") return <PendingPage />;
+  if (allow && !allow.includes(me.role)) return <Navigate to="/" replace />;
+  return children;
+}
 
-const Home = () => {
-  const helloWorldApi = async () => {
-    try {
-      const response = await axios.get(`${API}/`);
-      console.log(response.data.message);
-    } catch (e) {
-      console.error(e, `errored out requesting / api`);
-    }
-  };
+function Home() {
+  const { me, loading, isManager } = useMe();
+  if (loading || !me) return <div className="p-8"><LoadingBlock rows={6} h="h-16" /></div>;
+  if (me.role === "pending") return <PendingPage />;
+  return <Navigate to={isManager ? "/manager" : "/agent"} replace />;
+}
 
-  useEffect(() => {
-    helloWorldApi();
-  }, []);
+const M = ["manager_l1", "manager_l2"];
+const STAFF = [...M, "agent"];
 
+function Protected() {
+  const loc = useLocation();
   return (
-    // The marker attribute below lets the platform probe detect the stock splash — remove it with this page
-    <div data-emergent-splash>
-      <header className="App-header">
-        <a
-          data-testid={HOME.emergentLink}
-          className="App-link"
-          href="https://emergent.sh"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <img src="https://avatars.githubusercontent.com/in/1201222?s=120&u=2686cf91179bbafbc7a71bfbc43004cf9ae1acea&v=4" />
-        </a>
-        <p className="mt-5">Building something incredible ~!</p>
-      </header>
-    </div>
-  );
-};
-
-function App() {
-  return (
-    <div className="App">
-      <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<Home />}>
-            <Route index element={<Home />} />
-          </Route>
-        </Routes>
-      </BrowserRouter>
-    </div>
+    <>
+      <Show when="signed-in">
+        <MeProvider>
+          <GpsProvider>
+            <Routes>
+              <Route path="/" element={<Home />} />
+              <Route element={<Gate allow={STAFF}><AppShell /></Gate>}>
+                <Route path="/manager" element={<Gate allow={M}><ManagerDashboard /></Gate>} />
+                <Route path="/agent" element={<Gate allow={["agent"]}><AgentDashboard /></Gate>} />
+                <Route path="/upload" element={<Gate allow={M}><UploadCases /></Gate>} />
+                <Route path="/cases" element={<CaseManagement />} />
+                <Route path="/cases/:id" element={<CaseDetail />} />
+                <Route path="/allocation" element={<Gate allow={M}><Allocation /></Gate>} />
+                <Route path="/agents" element={<Gate allow={M}><Agents /></Gate>} />
+                <Route path="/analytics" element={<Gate allow={M}><Analytics /></Gate>} />
+                <Route path="/reports" element={<Gate allow={M}><Reports /></Gate>} />
+                <Route path="/audit" element={<Gate allow={M}><AuditLogs /></Gate>} />
+                <Route path="/settings" element={<SettingsPage />} />
+                <Route path="/profile" element={<SettingsPage profileOnly />} />
+                <Route path="/history/:kind" element={<History />} />
+              </Route>
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </GpsProvider>
+        </MeProvider>
+      </Show>
+      <Show when="signed-out"><Navigate to="/sign-in" replace state={{ from: loc.pathname }} /></Show>
+    </>
   );
 }
 
-export default App;
+export default function App() {
+  return (
+    <BrowserRouter>
+      <ClerkAuthProvider>
+        <Routes>
+          <Route path="/pay/:token" element={<PublicPay />} />
+          <Route path="/sign-in/*" element={<AuthLayout><SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" withSignUp /></AuthLayout>} />
+          <Route path="/sign-up/*" element={<AuthLayout><SignUp routing="path" path="/sign-up" signInUrl="/sign-in" /></AuthLayout>} />
+          <Route path="/*" element={<Protected />} />
+        </Routes>
+      </ClerkAuthProvider>
+      <Toaster theme="dark" richColors position="top-right" />
+    </BrowserRouter>
+  );
+}

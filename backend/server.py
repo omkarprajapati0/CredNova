@@ -1,116 +1,107 @@
+import sys
 import asyncio
-from contextlib import suppress
-from fastapi import FastAPI, APIRouter, Query
-from dotenv import load_dotenv
-from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
-from pymongo import ASCENDING, DESCENDING, IndexModel
-import os
 import logging
+from contextlib import suppress
 from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List
-import uuid
-from datetime import datetime, timezone
-
 
 ROOT_DIR = Path(__file__).parent
-load_dotenv(ROOT_DIR / '.env')
+sys.path.insert(0, str(ROOT_DIR))
 
-# MongoDB connection
-mongo_url = os.environ['MONGO_URL']
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
+from dotenv import load_dotenv  # noqa: E402
+load_dotenv(ROOT_DIR / ".env")
 
-# One entry per collection: every field a route filters, sorts or dedupes on. Add the index in the same edit as the query.
-INDEXES: dict[str, list[IndexModel]] = {
-    "status_checks": [
-        IndexModel([("id", ASCENDING)], name="id", unique=True),
-        IndexModel([("timestamp", DESCENDING)], name="timestamp_desc"),
-    ],
+import os  # noqa: E402
+from fastapi import FastAPI, Depends  # noqa: E402
+from starlette.middleware.cors import CORSMiddleware  # noqa: E402
+from pymongo import ASCENDING, DESCENDING, IndexModel  # noqa: E402
+
+from clerk_auth import clerk_router  # noqa: E402
+from core import db, client, require_l2, audit, RETIRED_ROLES  # noqa: E402
+import routes_cases  # noqa: E402
+import routes_ops  # noqa: E402
+import analytics  # noqa: E402
+from seed import seed_demo  # noqa: E402
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+logger = logging.getLogger(__name__)
+
+
+def ix(*fields, unique=False, sparse=False, name=None):
+    keys = [(f.lstrip("-"), DESCENDING if f.startswith("-") else ASCENDING) for f in fields]
+    return IndexModel(keys, name=name or "_".join(f.strip("-") for f in fields), unique=unique, sparse=sparse)
+
+
+INDEXES = {
+    "users": [ix("user_id", unique=True), ix("role")],
+    "customers": [ix("id", unique=True), ix("customer_code", unique=True)],
+    "loans": [ix("id", unique=True), ix("loan_number", unique=True), ix("customer_id")],
+    "recovery_cases": [ix("id", unique=True), ix("case_number", unique=True), ix("assigned_agent_user_id", "status"), ix("assigned_agent_id"),
+                       ix("-priority"), ix("risk_category"), ix("status"), ix("-updated_at"), ix("pin_code")],
+    "agents": [ix("id", unique=True), ix("user_id")],
+    "case_assignments": [ix("case_id", "-created_at")],
+    "recovery_activities": [ix("case_id", "-created_at"), ix("-created_at"), ix("client_id", unique=True, sparse=True)],
+    "call_logs": [ix("case_id"), ix("agent_user_id", "-created_at")],
+    "field_visits": [ix("id", unique=True), ix("agent_user_id", "status"), ix("case_id")],
+    "promise_to_pay": [ix("id", unique=True), ix("case_id", "status"), ix("status", "promised_date")],
+    "payments": [ix("id", unique=True), ix("transaction_id", unique=True), ix("link_token", unique=True), ix("case_id"), ix("status", "payment_date")],
+    "payment_events": [ix("event_id", unique=True)],
+    "notifications": [ix("user_id", "-created_at"), ix("dedupe_key", unique=True, sparse=True)],
+    "risk_assessments": [ix("case_id", "-created_at")],
+    "audit_logs": [ix("-created_at"), ix("action")],
+    "import_batches": [ix("id", unique=True), ix("file_hash")],
+    "settings": [ix("key", unique=True)],
 }
 
 
 async def ensure_indexes() -> None:
     for collection, models in INDEXES.items():
-        for model in models:  # one at a time so a bad spec skips only itself
+        for model in models:
             try:
                 await db[collection].create_indexes([model])
-            except Exception as exc:  # never block boot on an index; the log line names what to fix
-                logging.getLogger(__name__).error("ensure_indexes(%s.%s): %s", collection, model.document["name"], exc)
-
-# Create the main app without a prefix
-app = FastAPI()
-
-# Create a router with the /api prefix
-api_router = APIRouter(prefix="/api")
+            except Exception as exc:
+                logger.error("ensure_indexes(%s.%s): %s", collection, model.document["name"], exc)
 
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+app = FastAPI(title="RecoverIQ API")
+app.include_router(clerk_router)
+app.include_router(routes_cases.router)
+app.include_router(routes_ops.router)
+app.include_router(analytics.router)
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
 
-# Add your routes to the router instead of directly to app
-@api_router.get("/")
-async def root():
-    return {"message": "Hello World"}
+@app.get("/api/health")
+async def health():
+    return {"status": "ok", "app": "RecoverIQ"}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks(limit: int = Query(20, ge=1, le=100)):
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).sort("timestamp", -1).limit(limit).to_list(limit)
-    
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
-    return status_checks
+@app.delete("/api/demo-data")
+async def purge_demo(member: dict = Depends(require_l2)):
+    ids = [c["id"] for c in await db.recovery_cases.find({"is_demo": True}, {"_id": 0, "id": 1}).to_list(20000)]
+    for coll in ("recovery_activities", "call_logs", "field_visits", "promise_to_pay", "payments", "risk_assessments", "case_assignments"):
+        await db[coll].delete_many({"case_id": {"$in": ids}})
+    await db.recovery_cases.delete_many({"is_demo": True})
+    await db.loans.delete_many({"is_demo": True})
+    await db.customers.delete_many({"is_demo": True})
+    await db.agents.delete_many({"is_demo": True, "user_id": None})
+    await audit(member, "demo.purge", "settings", "demo_data", {"cases": len(ids)})
+    return {"removed_cases": len(ids)}
 
-# Include the router in the main app
-app.include_router(api_router)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_credentials=True,
-    allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
+                   allow_methods=["*"], allow_headers=["*"])
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
 
 @app.on_event("startup")
-async def start_index_build():
-    app.state.index_task = asyncio.create_task(ensure_indexes())  # background: a big index build must not block boot
+async def startup():
+    for old, new in RETIRED_ROLES.items():
+        await db.users.update_many({"role": old}, {"$set": {"role": new}})
+    await ensure_indexes()
+    app.state.seed_task = asyncio.create_task(seed_demo())
+
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
-    app.state.index_task.cancel()  # stop a build still running before its client closes
-    with suppress(asyncio.CancelledError):
-        await app.state.index_task
+    app.state.seed_task.cancel()
+    with suppress(asyncio.CancelledError, Exception):
+        await app.state.seed_task
     client.close()

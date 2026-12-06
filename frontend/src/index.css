@@ -1,115 +1,98 @@
+@import url("https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&display=swap");
+@import "leaflet/dist/leaflet.css";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-body {
-    margin: 0;
-    font-family:
-        -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", "Oxygen",
-        "Ubuntu", "Cantarell", "Fira Sans", "Droid Sans", "Helvetica Neue",
-        sans-serif;
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-}
-
-code {
-    font-family:
-        source-code-pro, Menlo, Monaco, Consolas, "Courier New", monospace;
-}
-
 @layer base {
     :root {
-        --background: 0 0% 100%;
-        --foreground: 0 0% 3.9%;
-        --card: 0 0% 100%;
-        --card-foreground: 0 0% 3.9%;
-        --popover: 0 0% 100%;
-        --popover-foreground: 0 0% 3.9%;
-        --primary: 0 0% 9%;
-        --primary-foreground: 0 0% 98%;
-        --secondary: 0 0% 96.1%;
-        --secondary-foreground: 0 0% 9%;
-        --muted: 0 0% 96.1%;
-        --muted-foreground: 0 0% 45.1%;
-        --accent: 0 0% 96.1%;
-        --accent-foreground: 0 0% 9%;
-        --destructive: 0 84.2% 60.2%;
-        --destructive-foreground: 0 0% 98%;
-        --border: 0 0% 89.8%;
-        --input: 0 0% 89.8%;
-        --ring: 0 0% 3.9%;
-        --chart-1: 12 76% 61%;
-        --chart-2: 173 58% 39%;
-        --chart-3: 197 37% 24%;
-        --chart-4: 43 74% 66%;
-        --chart-5: 27 87% 67%;
-        --radius: 0.5rem;
+        --background: 228 56% 6%;
+        --foreground: 210 40% 96%;
+        --card: 229 52% 11%;
+        --card-foreground: 210 40% 96%;
+        --popover: 229 50% 10%;
+        --popover-foreground: 210 40% 96%;
+        --primary: 258 90% 66%;
+        --primary-foreground: 0 0% 100%;
+        --secondary: 229 49% 15%;
+        --secondary-foreground: 210 40% 96%;
+        --muted: 229 40% 16%;
+        --muted-foreground: 215 20% 65%;
+        --accent: 229 45% 18%;
+        --accent-foreground: 210 40% 96%;
+        --destructive: 0 84% 60%;
+        --destructive-foreground: 0 0% 100%;
+        --border: 228 35% 20%;
+        --input: 228 35% 22%;
+        --ring: 258 90% 66%;
+        --chart-1: 258 90% 66%;
+        --chart-2: 160 84% 39%;
+        --chart-3: 217 91% 60%;
+        --chart-4: 38 92% 50%;
+        --chart-5: 0 84% 60%;
+        --radius: 0.75rem;
+        --riq-bg: #070b19;
+        --riq-surface: #0d1329;
+        --riq-surface-2: #131b38;
+        --riq-violet: #8b5cf6;
+        --riq-blue: #3b82f6;
+        --riq-cyan: #38bdf8;
+        --riq-green: #10b981;
+        --riq-amber: #f59e0b;
+        --riq-red: #ef4444;
     }
-    .dark {
-        --background: 0 0% 3.9%;
-        --foreground: 0 0% 98%;
-        --card: 0 0% 3.9%;
-        --card-foreground: 0 0% 98%;
-        --popover: 0 0% 3.9%;
-        --popover-foreground: 0 0% 98%;
-        --primary: 0 0% 98%;
-        --primary-foreground: 0 0% 9%;
-        --secondary: 0 0% 14.9%;
-        --secondary-foreground: 0 0% 98%;
-        --muted: 0 0% 14.9%;
-        --muted-foreground: 0 0% 63.9%;
-        --accent: 0 0% 14.9%;
-        --accent-foreground: 0 0% 98%;
-        --destructive: 0 62.8% 30.6%;
-        --destructive-foreground: 0 0% 98%;
-        --border: 0 0% 14.9%;
-        --input: 0 0% 14.9%;
-        --ring: 0 0% 83.1%;
-        --chart-1: 220 70% 50%;
-        --chart-2: 160 60% 45%;
-        --chart-3: 30 80% 55%;
-        --chart-4: 280 65% 60%;
-        --chart-5: 340 75% 55%;
-    }
-}
-
-@layer base {
-    * {
-        @apply border-border;
-    }
+    * { @apply border-border; }
+    html, body { background: var(--riq-bg); }
     body {
-        @apply bg-background text-foreground;
+        @apply text-foreground;
+        font-family: "Plus Jakarta Sans", ui-sans-serif, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        background:
+            radial-gradient(1200px 600px at 10% -10%, rgba(124, 58, 237, 0.18), transparent 60%),
+            radial-gradient(900px 500px at 100% 0%, rgba(59, 130, 246, 0.12), transparent 60%),
+            var(--riq-bg);
+        background-attachment: fixed;
     }
+    ::selection { background: rgba(139, 92, 246, 0.45); color: #fff; }
 }
 
-@layer base {
-    [data-debug-wrapper="true"] {
-        display: contents !important;
+@layer components {
+    .glass {
+        background: rgba(13, 19, 41, 0.72);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        border: 1px solid rgba(255, 255, 255, 0.07);
+        border-radius: 16px;
+        transition: box-shadow 200ms ease, border-color 200ms ease, transform 200ms ease;
     }
+    .glass:hover { border-color: rgba(139, 92, 246, 0.28); box-shadow: 0 0 24px rgba(139, 92, 246, 0.12); }
+    .tnum { font-variant-numeric: tabular-nums; }
+    .kpi-tile { position: relative; overflow: hidden; border-radius: 16px; transition: transform 220ms ease, box-shadow 220ms ease; }
+    .kpi-tile:hover { transform: translateY(-2px); }
+    .nav-active { background: linear-gradient(135deg, #7c3aed 0%, #6366f1 100%); box-shadow: 0 0 22px rgba(124, 58, 237, 0.45); }
+    .fade-up { animation: fadeUp 420ms ease both; }
+    .label-xs { @apply text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400; }
+}
 
-    [data-debug-wrapper="true"] > * {
-        margin-left: inherit;
-        margin-right: inherit;
-        margin-top: inherit;
-        margin-bottom: inherit;
-        padding-left: inherit;
-        padding-right: inherit;
-        padding-top: inherit;
-        padding-bottom: inherit;
-        column-gap: inherit;
-        row-gap: inherit;
-        gap: inherit;
-        border-left-width: inherit;
-        border-right-width: inherit;
-        border-top-width: inherit;
-        border-bottom-width: inherit;
-        border-left-style: inherit;
-        border-right-style: inherit;
-        border-top-style: inherit;
-        border-bottom-style: inherit;
-        border-left-color: inherit;
-        border-right-color: inherit;
-        border-top-color: inherit;
-        border-bottom-color: inherit;
-    }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes pulseDot { 0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.6); } 50% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); } }
+.pulse-dot { animation: pulseDot 1.8s infinite; }
+
+.leaflet-container { background: #0b1024; font-family: inherit; border-radius: 12px; }
+.leaflet-tile-pane { filter: invert(1) hue-rotate(205deg) brightness(0.78) contrast(0.95) saturate(0.55); }
+.leaflet-popup-content-wrapper, .leaflet-popup-tip { background: #131b38; color: #f1f5f9; border: 1px solid rgba(255,255,255,.08); }
+.leaflet-control-zoom a { background: #131b38 !important; color: #e2e8f0 !important; border-color: #1e293b !important; }
+.leaflet-control-attribution { background: rgba(7, 11, 25, 0.7) !important; color: #64748b !important; }
+.leaflet-control-attribution a { color: #94a3b8 !important; }
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 8px; }
+
+@media print {
+    body { background: #fff !important; color: #0f172a !important; }
+    .no-print { display: none !important; }
+    .glass { background: #fff !important; border: 1px solid #cbd5e1 !important; backdrop-filter: none !important; box-shadow: none !important; }
+    .print-area * { color: #0f172a !important; }
+    main { padding: 0 !important; }
 }

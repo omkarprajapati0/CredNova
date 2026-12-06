@@ -1,0 +1,68 @@
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Users, Pencil } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { GlassCard, PageHeader, LoadingBlock, ErrorState, EmptyState, Field, SampleBadge } from "@/components/common";
+import { useApi, apiError } from "@/lib/api";
+import { inrShort } from "@/lib/format";
+
+function EditAgent({ agent, onClose }) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const [f, setF] = useState({ pin_codes: agent.pin_codes.join(", "), city: agent.city, capacity: agent.capacity, available: agent.available });
+  const [err, setErr] = useState("");
+  const save = async () => {
+    const pins = f.pin_codes.split(/[\s,]+/).filter(Boolean);
+    if (pins.some((p) => !/^\d{6}$/.test(p))) return setErr("Each PIN code must be 6 digits");
+    if (!(Number(f.capacity) >= 1 && Number(f.capacity) <= 200)) return setErr("Capacity must be 1–200");
+    try { await api.put(`/agents/${agent.id}`, { ...f, pin_codes: pins, capacity: Number(f.capacity) }); toast.success("Agent updated"); qc.invalidateQueries(); onClose(); }
+    catch (e) { toast.error(apiError(e)); }
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="border-slate-700 bg-[#0d1329]" data-testid="edit-agent-dialog">
+        <DialogHeader><DialogTitle>Edit {agent.name}</DialogTitle><DialogDescription>Coverage and capacity drive allocation recommendations.</DialogDescription></DialogHeader>
+        <div className="space-y-3">
+          <Field label="Covered PIN codes (comma separated)" error={err}><Input value={f.pin_codes} onChange={(e) => setF({ ...f, pin_codes: e.target.value })} className="h-10 border-slate-700 bg-[#0b1024]" data-testid="agent-pins-input" /></Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Area / city"><Input value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })} className="h-10 border-slate-700 bg-[#0b1024]" data-testid="agent-city-input" /></Field>
+            <Field label="Capacity (active cases)"><Input type="number" value={f.capacity} onChange={(e) => setF({ ...f, capacity: e.target.value })} className="h-10 border-slate-700 bg-[#0b1024]" data-testid="agent-capacity-input" /></Field>
+          </div>
+          <label className="flex items-center gap-3 text-sm"><Switch checked={f.available} onCheckedChange={(v) => setF({ ...f, available: v })} data-testid="agent-available-switch" />Available for new cases</label>
+        </div>
+        <DialogFooter><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={save} className="bg-violet-600 hover:bg-violet-500" data-testid="agent-save-btn">Save</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export default function Agents() {
+  const api = useApi();
+  const [edit, setEdit] = useState(null);
+  const q = useQuery({ queryKey: ["agents"], queryFn: async () => (await api.get("/agents")).data });
+  return (
+    <div>
+      <PageHeader title="Agents" subtitle="Field team coverage, workload and performance. Add agents by giving a signed-up user the Agent role in Settings → Users." />
+      <GlassCard icon={Users} title="Field team" testId="agents-table">
+        {q.isLoading ? <LoadingBlock rows={5} /> : q.error ? <ErrorState message={apiError(q.error)} /> : q.data.length === 0 ? <EmptyState title="No agents yet" /> : (
+          <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-sm">
+            <thead><tr className="text-left text-[11px] uppercase tracking-wider text-slate-500"><th className="py-2">Agent</th><th>Coverage</th><th className="text-right">Workload</th><th className="text-right">Outstanding</th><th className="text-right">Recovered</th><th className="text-right">Collection</th><th className="text-right">Calls</th><th className="text-right">Visits</th><th>Status</th><th /></tr></thead>
+            <tbody>{q.data.map((a) => (
+              <tr key={a.id} className="border-t border-white/5" data-testid={`agent-row-${a.id}`}>
+                <td className="py-3"><div className="font-semibold text-slate-100">{a.name} <SampleBadge show={a.is_demo && !a.user_id} /></div><div className="text-[11px] text-slate-500">{a.user_id ? "Linked login" : "No login linked"} · {a.city}</div></td>
+                <td className="max-w-[200px] text-xs text-slate-400">{a.pin_codes.join(", ") || "—"}</td>
+                <td className="tnum text-right">{a.active_cases || 0}/{a.capacity}</td><td className="tnum text-right">{inrShort(a.outstanding)}</td><td className="tnum text-right text-emerald-300">{inrShort(a.recovered)}</td>
+                <td className="tnum text-right font-semibold">{a.collection_rate || 0}%</td><td className="tnum text-right">{a.calls || 0}</td><td className="tnum text-right">{a.visits || 0}</td>
+                <td>{a.available ? <span className="text-xs text-emerald-300">Available</span> : <span className="text-xs text-red-300">Unavailable</span>}</td>
+                <td className="text-right"><Button size="icon" variant="ghost" onClick={() => setEdit(a)} aria-label="Edit agent" data-testid={`agent-edit-${a.id}`}><Pencil className="h-4 w-4" /></Button></td>
+              </tr>))}</tbody></table></div>
+        )}
+      </GlassCard>
+      {edit && <EditAgent agent={edit} onClose={() => setEdit(null)} />}
+    </div>
+  );
+}
