@@ -25,7 +25,7 @@ export default function PublicPay() {
     <div className="grid min-h-screen place-items-center p-4">
       <div className="glass w-full max-w-md p-6" data-testid="public-pay-card">
         <div className="mb-4 flex items-center justify-between">
-          <div className="text-xl font-extrabold text-white">Recover<span className="text-violet-400">IQ</span> <span className="text-sm font-medium text-slate-400">Pay</span></div>
+          <div className="text-xl font-extrabold text-white">Cred<span className="text-violet-400">Nova</span> <span className="text-sm font-medium text-slate-400">Pay</span></div>
           <span className="flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-300" data-testid="sandbox-badge"><FlaskConical className="h-3 w-3" />Sandbox simulation</span>
         </div>
         {q.isLoading ? <LoadingBlock rows={3} /> : q.error ? <ErrorState message={apiError(q.error)} /> : (
@@ -35,7 +35,7 @@ export default function PublicPay() {
             <div className="mb-4 text-xs text-slate-500">Transaction {p.transaction_id}</div>
             {p.status === "pending" && (
               <>
-                <p className="mb-4 rounded-lg bg-white/5 p-3 text-xs text-slate-400">This is a simulated gateway for demonstration. No real card, UPI or bank details are collected and no money moves. Choose an outcome to send a signed webhook to RecoverIQ, which verifies it on the server.</p>
+                <p className="mb-4 rounded-lg bg-white/5 p-3 text-xs text-slate-400">This is a simulated gateway for demonstration. No real card, UPI or bank details are collected and no money moves. Choose an outcome to send a signed webhook to CredNova, which verifies it on the server.</p>
                 <div className="grid gap-2">
                   <Button onClick={() => act("success")} disabled={!!busy} className="bg-emerald-600 hover:bg-emerald-500" data-testid="sim-pay-success">{busy === "success" ? <Spinner className="mr-2" /> : <CheckCircle2 className="mr-2 h-4 w-4" />}Simulate successful payment</Button>
                   <Button onClick={() => act("pending")} disabled={!!busy} variant="outline" data-testid="sim-pay-pending"><Clock className="mr-2 h-4 w-4" />Simulate gateway still processing</Button>

@@ -1,6 +1,8 @@
 import "@/App.css";
+import { useState } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
-import { Show, SignIn, SignUp } from "@clerk/react";
+import { Show, SignIn, SignUp, useClerk } from "@clerk/react";
+import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
 import { useTheme } from "@/lib/theme";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
@@ -32,11 +34,37 @@ function Gate({ allow, children }) {
   return children;
 }
 
+function PortalMismatch({ chosen, onContinue }) {
+  const { me, isManager } = useMe();
+  const { signOut } = useClerk();
+  const actual = isManager ? "Manager" : "Field Agent";
+  return (
+    <div className="grid min-h-screen place-items-center p-6">
+      <div className="glass max-w-md p-8 text-center" data-testid="portal-mismatch-card">
+        <h1 className="text-xl font-bold text-white">This is a {actual} account</h1>
+        <p className="mt-2 text-sm text-slate-400">
+          You chose the <b className="text-slate-200">{chosen === "agent" ? "Field Agent" : "Manager"}</b> portal, but <b className="text-slate-200">{me.email}</b> has the role <b className="text-slate-200">{me.role_label}</b>. Roles are set by a Level 2 manager.
+        </p>
+        <div className="mt-6 flex justify-center gap-2">
+          <Button onClick={onContinue} className="bg-violet-600 hover:bg-violet-500" data-testid="portal-continue-btn">Continue as {actual}</Button>
+          <Button variant="ghost" onClick={() => { sessionStorage.removeItem("cn-portal"); signOut({ redirectUrl: "/sign-in" }); }} data-testid="portal-signout-btn">Use another account</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Home() {
   const { me, loading, isManager } = useMe();
+  const [portal, setPortal] = useState(() => sessionStorage.getItem("cn-portal"));
   if (loading || !me) return <div className="p-8"><LoadingBlock rows={6} h="h-16" /></div>;
   if (me.role === "pending") return <PendingPage />;
-  return <Navigate to={isManager ? "/manager" : "/agent"} replace />;
+  const target = isManager ? "/manager" : "/agent";
+  if (portal && (portal === "manager") !== !!isManager) {
+    return <PortalMismatch chosen={portal} onContinue={() => { sessionStorage.removeItem("cn-portal"); setPortal(null); }} />;
+  }
+  if (portal) sessionStorage.removeItem("cn-portal");
+  return <Navigate to={target} replace />;
 }
 
 const M = ["manager_l1", "manager_l2"];

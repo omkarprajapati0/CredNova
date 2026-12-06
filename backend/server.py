@@ -63,7 +63,7 @@ async def ensure_indexes() -> None:
                 logger.error("ensure_indexes(%s.%s): %s", collection, model.document["name"], exc)
 
 
-app = FastAPI(title="RecoverIQ API")
+app = FastAPI(title="CredNova API")
 app.include_router(clerk_router)
 app.include_router(routes_cases.router)
 app.include_router(routes_ops.router)
@@ -72,7 +72,7 @@ app.include_router(analytics.router)
 
 @app.get("/api/health")
 async def health():
-    return {"status": "ok", "app": "RecoverIQ"}
+    return {"status": "ok", "app": "CredNova"}
 
 
 @app.delete("/api/demo-data")

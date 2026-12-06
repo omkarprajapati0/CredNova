@@ -1,4 +1,4 @@
-# RecoverIQ – AI-Powered Debt Recovery & Collection Management
+# CredNova (formerly RecoverIQ) – AI-Powered Debt Recovery & Collection Management
 
 **One Case. One Trail. Full Visibility.**
 

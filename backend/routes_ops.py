@@ -367,7 +367,7 @@ async def create_payment(case_id: str, body: PaymentIn, member: dict = Depends(r
     pay = {"id": new_id(), "transaction_id": f"TXN-{secrets.token_hex(5).upper()}", "case_id": case_id, "case_number": case["case_number"],
            "customer_id": case["customer_id"], "customer_name": case["customer_name"], "loan_number": case["loan_number"],
            "amount": round(body.amount, 2), "currency": "INR", "status": "pending", "channel": body.channel, "mode": "simulation",
-           "gateway": "RecoverIQ Sandbox Simulator", "link_token": token, "agent_id": case.get("assigned_agent_id"),
+           "gateway": "CredNova Sandbox Simulator", "link_token": token, "agent_id": case.get("assigned_agent_id"),
            "agent_user_id": case.get("assigned_agent_user_id"), "agent_name": case.get("assigned_agent_name"),
            "created_by": member["user_id"], "created_at": now_iso(), "payment_date": None, "transaction_reference": None}
     await db.payments.insert_one(dict(pay))
@@ -431,7 +431,7 @@ async def process_webhook(raw: bytes, signature: str) -> dict:
         await audit(None, "payment.failed", "payment", p["id"])
         await notify([p.get("agent_user_id")], "payment", "Payment failed", f"{p['customer_name']} · ₹{p['amount']:,.0f}", f"/cases/{p['case_id']}")
         return {"status": "failed"}
-    receipt = f"RIQ-SIM-{datetime.now().strftime('%Y%m%d')}-{secrets.token_hex(3).upper()}"
+    receipt = f"CN-SIM-{datetime.now().strftime('%Y%m%d')}-{secrets.token_hex(3).upper()}"
     claimed = await db.payments.update_one({"id": p["id"], "status": "pending"}, {"$set": {"status": "processing", "updated_at": now_iso()}})
     if not claimed.modified_count:
         return {"duplicate": True, "message": "Payment already finalised"}

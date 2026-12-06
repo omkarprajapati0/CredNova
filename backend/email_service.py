@@ -122,7 +122,7 @@ def _wrap(inner: str) -> str:
 
 async def send_staff_email(to: str, name: str, title: str, message: str) -> dict:
     html = _wrap(f"<p>Hi {escape(name)},</p><p><strong>{escape(title)}</strong></p><p>{escape(message)}</p>"
-                 "<p>Sign in to RecoverIQ to view the details.</p>")
+                 "<p>Sign in to CredNova to view the details.</p>")
     return await send_email(to=to, subject=f"{EMAIL_FROM_NAME}: {title}", html=html)
 
 

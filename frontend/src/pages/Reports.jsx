@@ -18,7 +18,7 @@ export default function Reports() {
       const res = await api.get("/reports/cases.csv", { params: f, responseType: "blob" });
       const url = URL.createObjectURL(res.data);
       const a = document.createElement("a");
-      a.href = url; a.download = `recoveriq-cases-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+      a.href = url; a.download = `crednova-cases-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
       URL.revokeObjectURL(url);
       toast.success("CSV exported");
     } catch (e) { toast.error(apiError(e)); }

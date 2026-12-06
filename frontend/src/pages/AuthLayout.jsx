@@ -1,6 +1,31 @@
+import { useState } from "react";
 import { Show } from "@clerk/react";
-import { Navigate } from "react-router-dom";
-import { BarChart3, ShieldCheck, BrainCircuit, MapPinned } from "lucide-react";
+import { Navigate, useLocation } from "react-router-dom";
+import { BarChart3, ShieldCheck, BrainCircuit, MapPinned, Briefcase, Navigation } from "lucide-react";
+
+const PORTALS = [["manager", "Manager", Briefcase], ["agent", "Field Agent", Navigation]];
+
+function PortalTabs() {
+  const [portal, setPortal] = useState(sessionStorage.getItem("cn-portal") || "manager");
+  const pick = (p) => { setPortal(p); sessionStorage.setItem("cn-portal", p); };
+  if (!sessionStorage.getItem("cn-portal")) sessionStorage.setItem("cn-portal", portal);
+  return (
+    <div className="w-full max-w-[400px]">
+      <p className="mb-2 text-center text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">Sign in as</p>
+      <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-700 bg-[#0b1024] p-1.5" role="tablist" data-testid="portal-tabs">
+        {PORTALS.map(([v, l, Icon]) => (
+          <button key={v} role="tab" aria-selected={portal === v} onClick={() => pick(v)} data-testid={`portal-tab-${v}`}
+            className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors ${portal === v ? "nav-active text-white" : "text-slate-400 hover:text-white"}`}>
+            <Icon className="h-4 w-4" />{l}
+          </button>
+        ))}
+      </div>
+      <p className="mt-2 text-center text-[11px] text-slate-500">
+        {portal === "manager" ? "Dashboards, case uploads, allocation, analytics and audit." : "Your assigned cases, calls, visits with GPS and payments."}
+      </p>
+    </div>
+  );
+}
 
 const POINTS = [
   [BrainCircuit, "Explainable AI risk scoring", "Transparent weighted model with LLM sentiment insights"],
@@ -9,6 +34,7 @@ const POINTS = [
 ];
 
 export default function AuthLayout({ children }) {
+  const { pathname } = useLocation();
   return (
     <div className="flex min-h-screen">
       <Show when="signed-in"><Navigate to="/" replace /></Show>
@@ -17,7 +43,7 @@ export default function AuthLayout({ children }) {
         <div className="pointer-events-none absolute bottom-0 right-0 h-[380px] w-[380px] rounded-full bg-blue-600/20 blur-[120px]" />
         <div className="relative flex items-center gap-3">
           <div className="grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br from-violet-500 to-blue-500 shadow-[0_0_30px_rgba(139,92,246,.6)]"><BarChart3 className="h-6 w-6 text-white" /></div>
-          <span className="text-2xl font-extrabold text-white">Recover<span className="text-violet-400">IQ</span></span>
+          <span className="text-2xl font-extrabold text-white">Cred<span className="text-violet-400">Nova</span></span>
         </div>
         <div className="relative space-y-8">
           <h1 className="text-4xl font-bold leading-tight text-white xl:text-5xl">One Case.<br />One Trail.<br /><span className="bg-gradient-to-r from-violet-400 to-sky-400 bg-clip-text text-transparent">Full Visibility.</span></h1>
@@ -34,9 +60,10 @@ export default function AuthLayout({ children }) {
       </div>
       <div className="flex flex-1 flex-col items-center justify-center gap-6 px-4 py-10">
         <div className="text-center lg:hidden">
-          <div className="text-2xl font-extrabold text-white">Recover<span className="text-violet-400">IQ</span></div>
+          <div className="text-2xl font-extrabold text-white">Cred<span className="text-violet-400">Nova</span></div>
           <div className="text-xs text-slate-400">One Case. One Trail. Full Visibility.</div>
         </div>
+        {pathname.startsWith("/sign-in") && <PortalTabs />}
         <div data-testid="auth-form-container">{children}</div>
       </div>
     </div>

@@ -37,7 +37,7 @@ const Logo = ({ compact }) => (
     </div>
     {!compact && (
       <div>
-        <div className="text-lg font-extrabold leading-none tracking-tight text-white">Recover<span className="text-violet-400">IQ</span></div>
+        <div className="text-lg font-extrabold leading-none tracking-tight text-white">Cred<span className="text-violet-400">Nova</span></div>
         <div className="mt-1 text-[10px] leading-none text-slate-400">One Case. One Trail. Full Visibility.</div>
       </div>
     )}

@@ -129,7 +129,7 @@ export default function UploadCases() {
               {b.summary && <span className="text-xs text-slate-400">{b.summary.imported} imported · {b.summary.skipped_duplicates} skipped · {b.summary.failed} failed</span>}</li>))}</ul>
         )}
       </GlassCard>
-      <ConfirmDialog open={confirmReimport} onOpenChange={setConfirmReimport} title="Import this file again?" description="This exact file was imported before. Only rows whose loan numbers are not yet in RecoverIQ will be added."
+      <ConfirmDialog open={confirmReimport} onOpenChange={setConfirmReimport} title="Import this file again?" description="This exact file was imported before. Only rows whose loan numbers are not yet in CredNova will be added."
         confirmText="Import new rows" onConfirm={() => { setConfirmReimport(false); commit(true); }} />
     </div>
   );

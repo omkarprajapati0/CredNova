@@ -240,7 +240,7 @@ async def export_cases(member: dict = Depends(require_manager), agent_id: str = 
         w.writerow([c.get(k, "") for k in cols])
     await audit(member, "report.export_csv", "report", "cases", {"rows": len(cases), "agent_id": agent_id, "risk": risk, "status": status})
     return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv",
-                             headers={"Content-Disposition": f"attachment; filename=recoveriq-cases-{today_str()}.csv"})
+                             headers={"Content-Disposition": f"attachment; filename=crednova-cases-{today_str()}.csv"})
 
 
 @router.get("/audit-logs")

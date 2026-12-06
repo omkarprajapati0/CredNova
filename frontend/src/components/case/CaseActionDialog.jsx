@@ -163,7 +163,7 @@ export default function CaseActionDialog({ open, onOpenChange, mode, caseData, c
           {mode === "payment" && !link && (
             <>
               <div className="flex gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
-                <FlaskConical className="h-4 w-4 shrink-0" />SANDBOX SIMULATION – no real money moves. The link opens RecoverIQ's simulated gateway; the balance updates only after the signed webhook is verified on the server.
+                <FlaskConical className="h-4 w-4 shrink-0" />SANDBOX SIMULATION – no real money moves. The link opens CredNova's simulated gateway; the balance updates only after the signed webhook is verified on the server.
               </div>
               <Field label="Amount" error={errors.amount}><Input type="number" min="1" value={f.amount} onChange={(e) => set({ amount: e.target.value })} data-testid="payment-amount-input" className={sel} /></Field>
               <Field label="Channel">

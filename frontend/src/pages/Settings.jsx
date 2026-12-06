@@ -12,7 +12,7 @@ import { GlassCard, PageHeader, Field, LoadingBlock, ConfirmDialog, Spinner } fr
 import { useApi, apiError } from "@/lib/api";
 import { useMe } from "@/context/AppContext";
 import { fmtDate, label } from "@/lib/format";
-import { getTheme, applyTheme } from "@/lib/theme";
+import { getTheme, useTheme } from "@/lib/theme";
 
 function Profile() {
   const api = useApi();
@@ -21,13 +21,19 @@ function Profile() {
   const [f, setF] = useState({ name: me.name, phone: me.phone || "", notify_email: me.notify_email ?? true, notify_inapp: me.notify_inapp ?? true, theme: getTheme() });
   const [err, setErr] = useState({});
   const [avail, setAvail] = useState(me.agent?.available ?? true);
+  const [theme, setTheme] = useTheme();
+  const changeTheme = async (v) => {
+    setTheme(v);
+    setF((x) => ({ ...x, theme: v }));
+    try { await api.put("/me", { ...f, theme: v }); toast.success(v === "light" ? "Light mode on" : "Dark mode on"); } catch (x) { toast.error(apiError(x)); }
+  };
   const save = async () => {
     const e = {};
     if (f.name.trim().length < 2) e.name = "At least 2 characters";
     if (f.phone && !/^\+?\d{10,13}$/.test(f.phone)) e.phone = "10–13 digits";
     setErr(e);
     if (Object.keys(e).length) return;
-    try { await api.put("/me", f); applyTheme(f.theme); toast.success("Profile saved"); refetch(); } catch (x) { toast.error(apiError(x)); }
+    try { await api.put("/me", { ...f, theme }); toast.success("Profile saved"); refetch(); } catch (x) { toast.error(apiError(x)); }
   };
   const toggleAvail = async (v) => { setAvail(v); try { await api.post("/agents/me/availability", { available: v }); toast.success(v ? "You're available for new cases" : "Marked unavailable"); } catch (x) { toast.error(apiError(x)); } };
   return (
@@ -47,13 +53,13 @@ function Profile() {
             <label className="flex items-center justify-between">In-app notifications<Switch checked={f.notify_inapp} onCheckedChange={(v) => setF({ ...f, notify_inapp: v })} data-testid="pref-inapp-switch" /></label>
             <label className="flex items-center justify-between">Email alerts (assignments, payments, broken promises)<Switch checked={f.notify_email} onCheckedChange={(v) => setF({ ...f, notify_email: v })} data-testid="pref-email-switch" /></label>
             <Field label="Theme">
-              <Select value={f.theme} onValueChange={(v) => setF({ ...f, theme: v })}>
+              <Select value={theme} onValueChange={changeTheme}>
                 <SelectTrigger className="h-10 border-slate-700 bg-[#0b1024]" data-testid="pref-theme-select"><SelectValue /></SelectTrigger>
                 <SelectContent><SelectItem value="dark">Dark (navy)</SelectItem><SelectItem value="light">Light</SelectItem></SelectContent>
               </Select>
             </Field>
             {isAgent && <label className="flex items-center justify-between border-t border-white/5 pt-3">Available for new case assignments<Switch checked={avail} onCheckedChange={toggleAvail} data-testid="agent-availability-switch" /></label>}
-            <p className="text-[11px] text-slate-500">Click "Save profile" to store notification and theme preferences.</p>
+            <p className="text-[11px] text-slate-500">Theme changes apply instantly. Click "Save profile" to store notification preferences.</p>
           </div>
         </GlassCard>
         <GlassCard title="Password & security" icon={KeyRound} testId="security-card">

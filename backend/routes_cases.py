@@ -269,12 +269,12 @@ async def validate_import(file: UploadFile = File(...), member: dict = Depends(r
             if rec["loan_number"] in seen_loans:
                 dup = f"Duplicate of row {seen_loans[rec['loan_number']]} in this file"
             elif await db.loans.find_one({"loan_number": rec["loan_number"]}, {"_id": 1}):
-                dup = "Loan number already exists in RecoverIQ"
+                dup = "Loan number already exists in CredNova"
             else:
                 seen_loans[rec["loan_number"]] = i
         existing = await db.customers.find_one({"customer_code": rec.get("customer_code")}, {"_id": 0, "name": 1}) if rec.get("customer_code") else None
         if existing and existing["name"].lower() != rec.get("customer_name", "").lower():
-            errs.append(f"Customer ID belongs to '{existing['name']}' in RecoverIQ")
+            errs.append(f"Customer ID belongs to '{existing['name']}' in CredNova")
         rows.append({"row": i, "record": rec, "errors": errs, "duplicate": dup,
                      "status": "error" if errs else "duplicate" if dup else "valid"})
     if not rows:
