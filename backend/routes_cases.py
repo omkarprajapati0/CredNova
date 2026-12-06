@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Backgro
 from pydantic import BaseModel, Field, EmailStr, field_validator
 
 from security import limit_user, mask_pii, looks_like_formula
+from clerk_auth import require_user
 from core import (db, new_id, now_iso, ROLES, ROLE_LABELS, RANK, IN_ENV, effective_role, current_member, require_manager,
                   require_l2, require_staff, require_role, get_case_for, case_scope, audit, add_activity, is_manager, PIN_GEO, notify)
 from pymongo import ReturnDocument
@@ -53,8 +54,12 @@ class AuthEventIn(BaseModel):
 
 
 @router.post("/auth/event")
-async def auth_event(body: AuthEventIn, member: dict = Depends(current_member), _rl: dict = Depends(limit_user("auth_event", 20, 60))):
-    await audit(member, f"auth.{body.event}", "session", member["user_id"])
+async def auth_event(body: AuthEventIn, member: dict = Depends(current_member), _rl: dict = Depends(limit_user("auth_event", 20, 60)),
+                     user: dict = Depends(require_user)):
+    sid = user.get("session_id") or ""
+    if body.event == "logout" and sid:
+        await db.user_sessions.update_one({"sid": sid}, {"$set": {"ended": True, "ended_at": now_iso()}})
+    await audit(member, f"auth.{body.event}", "session", sid or member["user_id"])
     return {"ok": True}
 
 
@@ -309,6 +314,8 @@ async def audit_pii_view(member: dict, case: dict) -> None:
     """Opening a case shows the customer's phone and email; record who looked (once per user and case per hour)."""
     import time
     key = (member["user_id"], case["id"])
+    if len(_pii_views) > 20000:
+        _pii_views.clear()
     if time.monotonic() - _pii_views.get(key, -1e9) < 3600:
         return
     _pii_views[key] = time.monotonic()

@@ -27,7 +27,7 @@ def _device(ua: str) -> str:
 def _view(s: dict, current_sid: str | None) -> dict:
     return {"sid": s["sid"], "user_id": s["user_id"], "name": s.get("name", ""), "email": s.get("email", ""), "device": _device(s.get("user_agent", "")),
             "ip": s.get("last_ip", ""), "first_seen_at": s.get("first_seen_at"), "last_seen_at": s.get("last_seen_at"),
-            "revoked": bool(s.get("revoked")), "revoked_by": s.get("revoked_by"), "revoked_at": s.get("revoked_at"), "current": s["sid"] == current_sid}
+            "revoked": bool(s.get("revoked")), "ended": bool(s.get("ended")), "revoked_by": s.get("revoked_by"), "revoked_at": s.get("revoked_at"), "current": s["sid"] == current_sid}
 
 
 async def _can_manage(actor: dict, target_user_id: str) -> bool:
@@ -42,13 +42,15 @@ async def _can_manage(actor: dict, target_user_id: str) -> bool:
 
 @router.get("/me/sessions")
 async def my_sessions(member: dict = Depends(current_member), user: dict = Depends(require_user)):
-    rows = await db.user_sessions.find({"user_id": member["user_id"], "last_seen_at": {"$gte": _since(30)}}, {"_id": 0}).sort("last_seen_at", -1).to_list(50)
+    rows = await db.user_sessions.find({"user_id": member["user_id"], "last_seen_at": {"$gte": _since(30)}, "revoked": False, "ended": {"$ne": True}},
+                                       {"_id": 0}).sort("last_seen_at", -1).to_list(50)
     return [_view(s, user.get("session_id")) for s in rows]
 
 
 @router.post("/me/sessions/revoke-others")
 async def revoke_my_others(member: dict = Depends(limit_user("session_revoke", 20, 60)), user: dict = Depends(require_user)):
-    rows = await db.user_sessions.find({"user_id": member["user_id"], "revoked": False, "sid": {"$ne": user.get("session_id")}}, {"_id": 0, "sid": 1}).to_list(100)
+    rows = await db.user_sessions.find({"user_id": member["user_id"], "revoked": False, "ended": {"$ne": True}, "sid": {"$ne": user.get("session_id")}},
+                                       {"_id": 0, "sid": 1}).to_list(100)
     for s in rows:
         await revoke_session(s["sid"], member, "signed out from another device")
     await audit(member, "auth.revoke_other_sessions", "session", user.get("session_id") or "", {"count": len(rows)})
@@ -61,12 +63,14 @@ async def all_sessions(member: dict = Depends(require_manager), user: dict = Dep
     f = {"last_seen_at": {"$gte": _since(30 if include_ended else ACTIVE_DAYS)}}
     if not include_ended:
         f["revoked"] = False
+        f["ended"] = {"$ne": True}
     if member["role"] != "manager_l2":
         ids = [u["user_id"] for u in await db.users.find({"role": {"$in": ["agent", "pending"]}, **IN_ENV}, {"_id": 0, "user_id": 1}).to_list(1000)]
         f["user_id"] = {"$in": ids + [member["user_id"]]}
     rows = await db.user_sessions.find(f, {"_id": 0}).sort("last_seen_at", -1).to_list(300)
     users = {u["user_id"]: u for u in await db.users.find({"user_id": {"$in": list({r["user_id"] for r in rows})}}, {"_id": 0, "user_id": 1, "role": 1}).to_list(500)}
-    return [{**_view(s, user.get("session_id")), "role": users.get(s["user_id"], {}).get("role", "")} for s in rows]
+    # Sessions of accounts that no longer exist are not shown.
+    return [{**_view(s, user.get("session_id")), "role": users[s["user_id"]].get("role", "")} for s in rows if s["user_id"] in users]
 
 
 class RevokeIn(BaseModel):
@@ -95,7 +99,7 @@ async def revoke_all(user_id: str, body: RevokeIn, member: dict = Depends(limit_
         raise HTTPException(403, "Not allowed for your role")
     if not await _can_manage(member, user_id):
         raise HTTPException(403, "Level 1 managers can only sign out agents")
-    f = {"user_id": user_id, "revoked": False}
+    f = {"user_id": user_id, "revoked": False, "ended": {"$ne": True}}
     if user_id == member["user_id"]:
         f["sid"] = {"$ne": user.get("session_id")}  # never cut the branch you're sitting on
     rows = await db.user_sessions.find(f, {"_id": 0, "sid": 1}).to_list(200)

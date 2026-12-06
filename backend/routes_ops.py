@@ -1,3 +1,4 @@
+import logging
 import hmac
 import json
 import math
@@ -244,6 +245,8 @@ async def create_promise(case_id: str, body: PtpIn, member: dict = Depends(requi
     await db.recovery_cases.update_one({"id": case_id}, {"$set": {"status": "promise_to_pay", "follow_up_date": ptp["follow_up_date"], "updated_at": now_iso()}})
     await add_activity(case_id, "promise", f"Promise-to-Pay ₹{body.amount:,.0f} by {body.promised_date}", member, {"text": body.notes}, body.client_id or None)
     await audit(member, "ptp.create", "promise_to_pay", ptp["id"], {"amount": body.amount, "date": body.promised_date})
+    await analyse_case(case_id, member, use_llm=False)  # promise reliability changes the score
+    ptp.pop("_id", None)
     return ptp
 
 
@@ -462,6 +465,10 @@ async def process_webhook(raw: bytes, signature: str) -> dict:
             await db.promise_to_pay.update_one({"id": pend["id"], "status": "pending"}, {"$set": {"status": "fulfilled", "updated_at": now_iso()},
                                                "$push": {"history": {"status": "fulfilled", "by": "System", "at": now_iso()}}})
             await add_activity(case["id"], "promise", "Promise fulfilled by verified payment", None)
+    try:
+        await analyse_case(case["id"], None, use_llm=False)  # balance and repayment progress changed
+    except Exception:
+        logging.getLogger(__name__).exception("Re-score after payment failed for %s", case["id"])
     await notify(await manager_user_ids() + [p.get("agent_user_id")], "payment", f"Payment received – ₹{p['amount']:,.0f}",
                  f"{p['customer_name']} ({p['case_number']}) · sandbox simulation · receipt {receipt}", f"/cases/{case['id']}", email=True)
     return {"status": "successful", "receipt_number": receipt, "new_balance": new_bal}

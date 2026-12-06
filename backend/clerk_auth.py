@@ -46,9 +46,12 @@ def _is_production() -> bool:
 
 
 def _client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
+    """Real client IP. Entries left of the trusted proxies are client-controlled, so count trusted hops from the
+    right (CDN edge + load balancer = 2 by default; override with TRUSTED_PROXY_HOPS)."""
+    parts = [p.strip() for p in request.headers.get("x-forwarded-for", "").split(",") if p.strip()]
+    hops = int(os.environ.get("TRUSTED_PROXY_HOPS", "2") or 0)
+    if parts:
+        return parts[-(hops + 1)] if len(parts) > hops else parts[0]
     return request.client.host if request.client else ""
 
 
@@ -138,8 +141,8 @@ def require_user(request: Request) -> dict:
     claims = verify_session_token(token)
     azp = claims.get("azp")
     # Authorized-party check: a token minted on one site must be used from that same site's pages.
-    page = {urlparse(request.headers.get(h) or "").netloc.lower() for h in ("origin", "referer")} - {""}
-    allowed = {h.strip().lower() for h in os.environ.get("CLERK_AUTHORIZED_HOSTS", "").split(",") if h.strip()} | (page or {host})
+    origin = urlparse(request.headers.get("origin") or request.headers.get("referer") or "").netloc.lower()  # Origin wins when sent
+    allowed = {h.strip().lower() for h in os.environ.get("CLERK_AUTHORIZED_HOSTS", "").split(",") if h.strip()} | {origin or host}
     if azp and urlparse(azp).netloc.lower() not in allowed:
         raise HTTPException(status_code=401, detail="Session was issued for another site")
     return {"user_id": claims["sub"], "session_id": claims.get("sid"), "claims": claims,

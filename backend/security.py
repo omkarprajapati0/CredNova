@@ -14,8 +14,8 @@ _hits: dict[tuple, deque] = defaultdict(deque)
 
 
 def client_ip(request: Request) -> str:
-    fwd = request.headers.get("x-forwarded-for", "")
-    return fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "")
+    from clerk_auth import _client_ip
+    return _client_ip(request)
 
 
 def check_rate(bucket: str, key: str, limit: int, window: int) -> None:
@@ -93,7 +93,14 @@ _seen: dict[str, float] = {}
 _revoked_cache: dict[str, tuple[bool, float]] = {}
 
 
+def _prune(d: dict, max_items: int = 20000) -> None:
+    if len(d) > max_items:
+        for k in list(d)[: len(d) - max_items // 2]:
+            d.pop(k, None)
+
+
 async def is_revoked(sid: str) -> bool:
+    _prune(_revoked_cache)
     hit = _revoked_cache.get(sid)
     if hit and time.monotonic() - hit[1] < 15:
         return hit[0]
@@ -106,6 +113,7 @@ async def is_revoked(sid: str) -> bool:
 async def track_session(user: dict, member: dict) -> None:
     """Record each sign-in session (first and last seen, IP, device) at most once a minute per session."""
     sid = user.get("session_id")
+    _prune(_seen)
     if not sid or time.monotonic() - _seen.get(sid, -1e9) < 60:
         return
     _seen[sid] = time.monotonic()
