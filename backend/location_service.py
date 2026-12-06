@@ -3,6 +3,7 @@ import math
 from datetime import datetime, timezone
 
 from core import PIN_GEO
+from mapbox_service import driving_matrix
 
 LIVE_MAX_AGE_MIN = 30  # a live position older than this falls back to the agent's coverage area
 
@@ -34,6 +35,22 @@ def agent_position(agent: dict) -> dict | None:
         return {"lat": round(sum(p[1] for p in pts) / len(pts), 5), "lng": round(sum(p[2] for p in pts) / len(pts), 5),
                 "basis": "area", "age_min": None, "label": "coverage area"}
     return None
+
+
+def _route_position(agent: dict, case: dict) -> dict | None:
+    pos = agent_position(agent)
+    if not pos or pos["basis"] != "area":
+        return pos
+    covered = [
+        (km(PIN_GEO[pin][1], PIN_GEO[pin][2], case.get("lat"), case.get("lng")), PIN_GEO[pin])
+        for pin in agent.get("pin_codes", [])
+        if pin in PIN_GEO
+    ]
+    covered = [item for item in covered if item[0] is not None]
+    if not covered:
+        return pos
+    _, nearest = min(covered, key=lambda item: item[0])
+    return {**pos, "lat": nearest[1], "lng": nearest[2]}
 
 
 def public_position(agent: dict) -> dict:
@@ -75,6 +92,44 @@ def rank_agents(case: dict, agents: list[dict], load: dict) -> list[dict]:
     opts = [rank_option(a, case, load[a["id"]]) for a in agents
             if a.get("available", True) and load[a["id"]] < a.get("capacity", 25) and a["id"] != case.get("assigned_agent_id")]
     return sorted(opts, key=sort_key)
+
+
+async def rank_agents_with_routes(case: dict, agents: list[dict], load: dict) -> list[dict]:
+    ranked = rank_agents(case, agents, load)
+    positions = {a["id"]: _route_position(a, case) for a in agents}
+    sources = [(o["agent_id"], positions[o["agent_id"]]) for o in ranked if positions.get(o["agent_id"])]
+    routes = await driving_matrix(case, sources)
+    if ranked and all(o["agent_id"] in routes for o in ranked):
+        for option in ranked:
+            route = routes[option["agent_id"]]
+            option.update(route, distance_method="road")
+            position = positions[option["agent_id"]]
+            option["reasons"][0] = f"{route['distance_km']} km road route ({route['travel_minutes']} min) from {position['label']}"
+        return sorted(ranked, key=sort_key)
+    for option in ranked:
+        option["distance_method"] = "straight-line"
+    return ranked
+
+
+async def plan_auto_with_routes(cases: list[dict], agents: list[dict], load: dict) -> tuple[list[dict], list[dict]]:
+    planned = dict(load)
+    items, unplaced = [], []
+    for case in sorted(cases, key=lambda x: x.get("priority", 0), reverse=True):
+        opts = await rank_agents_with_routes(case, agents, planned)
+        if not opts:
+            unplaced.append({"case_id": case["id"], "case_number": case["case_number"], "customer_name": case["customer_name"],
+                             "reason": "No available agent with free capacity"})
+            continue
+        best = opts[0]
+        planned[best["agent_id"]] += 1
+        items.append({"case_id": case["id"], "case_number": case["case_number"], "customer_name": case["customer_name"],
+                      "pin_code": case.get("pin_code"), "city": case.get("city"), "lat": case.get("lat"), "lng": case.get("lng"),
+                      "risk_category": case.get("risk_category"), "risk_score": case.get("risk_score"),
+                      "outstanding": case.get("outstanding"), "dpd": case.get("dpd"), "priority": case.get("priority"),
+                      **{k: best[k] for k in ("agent_id", "agent_name", "distance_km", "basis", "reasons", "distance_method")},
+                      "travel_minutes": best.get("travel_minutes"),
+                      "alternatives": [{k: o[k] for k in ("agent_id", "agent_name", "distance_km", "basis", "distance_method")} for o in opts[1:4]]})
+    return items, unplaced
 
 
 def plan_auto(cases: list[dict], agents: list[dict], load: dict) -> tuple[list[dict], list[dict]]:

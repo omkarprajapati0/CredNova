@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { RiskBadge, StatusBadge, LoadingBlock, ErrorState, EmptyState, Pager, SampleBadge } from "@/components/common";
 import { useApi, apiError } from "@/lib/api";
+import { useRealtimeInterval } from "@/context/RealtimeContext";
 import { inr, label } from "@/lib/format";
 import { useMe } from "@/context/AppContext";
 
@@ -22,7 +23,7 @@ export default function CasesTable({ pageSize = 10, rowActions, initialStatus = 
     queryKey: ["cases", p, pageSize],
     queryFn: async () => (await api.get("/cases", { params: { ...p, page_size: pageSize, risk: p.risk === "all" ? "" : p.risk, agent_id: p.agent_id === "all" ? "" : p.agent_id } })).data,
     placeholderData: (prev) => prev,
-    refetchInterval: 30000,
+    refetchInterval: useRealtimeInterval(30000),
   });
   const sortBy = (k) => k && set({ sort: k, order: p.sort === k && p.order === "desc" ? "asc" : "desc", page: p.page });
   const d = query.data;

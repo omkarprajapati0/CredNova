@@ -14,6 +14,7 @@ from core import (db, new_id, now_iso, today_str, require_staff, require_manager
                   audit, add_activity, notify, manager_user_ids, is_manager)
 from ai_service import analyse_case
 from email_service import send_customer_reminder
+from sms_service import send_customer_reminder as send_customer_sms
 
 router = APIRouter(prefix="/api")
 WEBHOOK_SECRET = os.environ["PAYMENT_WEBHOOK_SECRET"]
@@ -526,11 +527,18 @@ async def send_reminder(case_id: str, member: dict = Depends(require_staff)):
         raise HTTPException(429, "A reminder was already sent in the last 24 hours")
     ptp = await db.promise_to_pay.find_one({"case_id": case_id, "status": "pending"}, {"_id": 0})
     due = f"is due as promised on {ptp['promised_date']}" if ptp else f"is overdue since {case['emi_due_date']}"
-    res = await send_customer_reminder(case["email"], case["customer_name"], case["loan_number"], ptp["amount"] if ptp else case["outstanding"], due)
-    label = {"sent": "Reminder email sent", "skipped_demo": "Reminder logged (demo address – no email sent)", "failed": "Reminder email failed"}[res["status"]]
+    amount = ptp["amount"] if ptp else case["outstanding"]
+    email_result = await send_customer_reminder(case["email"], case["customer_name"], case["loan_number"], amount, due)
+    sms_result = await send_customer_sms(to=case["phone"], name=case["customer_name"], loan_number=case["loan_number"],
+                                         amount=amount, due_text=due, opted_in=case.get("sms_opt_in", False))
+    email_label = {"sent": "Email sent", "skipped_demo": "Email skipped for demo address", "failed": "Email failed"}[email_result["status"]]
+    sms_label = {"sent": "SMS sent", "skipped_no_consent": "SMS not sent (no consent)",
+                 "skipped_not_configured": "SMS not sent (Twilio not configured)", "failed": "SMS failed"}[sms_result["status"]]
+    label = f"Reminder: {email_label}; {sms_label}"
     await add_activity(case_id, "reminder", label, member)
-    await audit(member, "reminder.send", "recovery_case", case_id, {"result": res["status"]})
-    return {"result": res["status"], "message": label}
+    await audit(member, "reminder.send", "recovery_case", case_id,
+                {"email_result": email_result["status"], "sms_result": sms_result["status"]})
+    return {"result": email_result["status"], "sms_result": sms_result["status"], "message": label}
 
 
 @router.post("/reminders/due")

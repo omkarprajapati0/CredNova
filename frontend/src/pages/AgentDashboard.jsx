@@ -10,6 +10,7 @@ import { Ring } from "@/components/charts";
 import FieldMap from "@/components/FieldMap";
 import CaseActionDialog from "@/components/case/CaseActionDialog";
 import { useApi, apiError } from "@/lib/api";
+import { useRealtimeInterval } from "@/context/RealtimeContext";
 import { useMe, useGps } from "@/context/AppContext";
 import { inr, inrShort, fmtTime, fmtDateTime } from "@/lib/format";
 
@@ -70,7 +71,7 @@ export default function AgentDashboard() {
   const api = useApi();
   const { me } = useMe();
   const gps = useGps();
-  const q = useQuery({ queryKey: ["dash-agent"], queryFn: async () => (await api.get("/dashboard/agent")).data, refetchInterval: 20000, refetchOnWindowFocus: true });
+  const q = useQuery({ queryKey: ["dash-agent"], queryFn: async () => (await api.get("/dashboard/agent")).data, refetchInterval: useRealtimeInterval(20000), refetchOnWindowFocus: true });
   if (q.isLoading) return <LoadingBlock rows={8} h="h-24" />;
   if (q.error) return <ErrorState message={apiError(q.error)} onRetry={q.refetch} />;
   const d = q.data;

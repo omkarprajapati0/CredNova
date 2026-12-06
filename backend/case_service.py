@@ -3,6 +3,7 @@ from pymongo import ReturnDocument
 
 from core import db, new_id, now_iso, PIN_GEO, audit, add_activity, notify
 from ai_service import analyse_case
+from mapbox_service import geocode_address
 
 
 async def next_case_number() -> str:
@@ -17,17 +18,32 @@ async def create_case(rec: dict, actor: dict | None, batch_id: str = "", is_demo
     customer = await db.customers.find_one({"customer_code": rec["customer_code"]}, {"_id": 0})
     if not customer:
         customer = {"id": new_id(), "customer_code": rec["customer_code"], "name": rec["customer_name"], "phone": rec["phone"],
-                    "email": rec["email"], "pin_code": rec["pin_code"], "is_demo": is_demo, "created_at": ts, "updated_at": ts}
+                    "email": rec["email"], "pin_code": rec["pin_code"], "address": rec.get("address", ""),
+                    "sms_opt_in": rec.get("sms_opt_in", False),
+                    "sms_opt_in_at": ts if rec.get("sms_opt_in") else None,
+                    "sms_opt_in_source": ("csv" if batch_id else "manual") if rec.get("sms_opt_in") else "",
+                    "sms_opt_in_by": actor.get("user_id") if actor and rec.get("sms_opt_in") else None,
+                    "is_demo": is_demo, "created_at": ts, "updated_at": ts}
         await db.customers.insert_one(dict(customer))
     geo = PIN_GEO.get(rec["pin_code"])
+    address_geo = await geocode_address(rec.get("address", ""))
+    coordinates = address_geo.get("coordinates")
     loan = {"id": new_id(), "customer_id": customer["id"], "loan_number": rec["loan_number"], "principal_outstanding": rec["outstanding"],
             "outstanding": rec["outstanding"], "emi_due_date": rec["emi_due_date"], "dpd": rec["dpd"],
             "payment_history": rec.get("payment_history", ""), "is_demo": is_demo, "created_at": ts, "updated_at": ts}
     await db.loans.insert_one(dict(loan))
     case = {"id": new_id(), "case_number": await next_case_number(), "customer_id": customer["id"], "customer_code": rec["customer_code"],
             "customer_name": rec["customer_name"], "loan_id": loan["id"], "loan_number": rec["loan_number"], "phone": rec["phone"],
-            "email": rec["email"], "pin_code": rec["pin_code"], "city": geo[0] if geo else "", "lat": geo[1] if geo else None,
-            "lng": geo[2] if geo else None, "outstanding": rec["outstanding"], "original_outstanding": rec["outstanding"],
+            "email": rec["email"], "pin_code": rec["pin_code"], "address": rec.get("address", ""),
+            "sms_opt_in": rec.get("sms_opt_in", False),
+            "sms_opt_in_at": ts if rec.get("sms_opt_in") else None,
+            "sms_opt_in_source": ("csv" if batch_id else "manual") if rec.get("sms_opt_in") else "",
+            "sms_opt_in_by": actor.get("user_id") if actor and rec.get("sms_opt_in") else None,
+            "city": geo[0] if geo else "",
+            "lat": coordinates["lat"] if coordinates else geo[1] if geo else None,
+            "lng": coordinates["lng"] if coordinates else geo[2] if geo else None,
+            "geo_source": address_geo["source"], "geo_reason": address_geo.get("reason", ""),
+            "outstanding": rec["outstanding"], "original_outstanding": rec["outstanding"],
             "emi_due_date": rec["emi_due_date"], "dpd": rec["dpd"], "missed_emis": 0, "payment_history": rec.get("payment_history", ""),
             "status": "new", "risk_score": None, "risk_category": None, "priority": 0, "assigned_agent_id": None,
             "assigned_agent_user_id": None, "assigned_agent_name": None, "flagged": False, "broken_promises": 0, "sentiment": "",
@@ -35,7 +51,8 @@ async def create_case(rec: dict, actor: dict | None, batch_id: str = "", is_demo
     await db.recovery_cases.insert_one(dict(case))
     await add_activity(case["id"], "case_created", f"Case {case['case_number']} created", actor, {"source": "import" if batch_id else "manual"})
     if actor:
-        await audit(actor, "case.create", "recovery_case", case["id"], {"case_number": case["case_number"], "loan_number": rec["loan_number"]})
+        await audit(actor, "case.create", "recovery_case", case["id"], {"case_number": case["case_number"], "loan_number": rec["loan_number"],
+                                                                        "sms_opt_in": rec.get("sms_opt_in", False)})
     await analyse_case(case["id"], actor, use_llm=use_llm)
     return case
 

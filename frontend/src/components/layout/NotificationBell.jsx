@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, CheckCheck } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useApi } from "@/lib/api";
+import { useRealtimeInterval } from "@/context/RealtimeContext";
 import { fmtDateTime } from "@/lib/format";
 
 export default function NotificationBell() {
@@ -13,7 +14,7 @@ export default function NotificationBell() {
   const { data } = useQuery({
     queryKey: ["notifications"],
     queryFn: async () => (await api.get("/notifications")).data,
-    refetchInterval: 20000,
+    refetchInterval: useRealtimeInterval(20000),
   });
   const markRead = async (ids = []) => {
     await api.post("/notifications/read", { ids });

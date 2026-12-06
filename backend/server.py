@@ -1,6 +1,7 @@
 import sys
 import asyncio
 import logging
+import time
 from contextlib import suppress
 from pathlib import Path
 
@@ -11,7 +12,7 @@ from dotenv import load_dotenv  # noqa: E402
 load_dotenv(ROOT_DIR / ".env")
 
 import os  # noqa: E402
-from fastapi import FastAPI, Depends  # noqa: E402
+from fastapi import FastAPI, Depends, WebSocket, WebSocketDisconnect, HTTPException  # noqa: E402
 from starlette.middleware.cors import CORSMiddleware  # noqa: E402
 from pymongo import ASCENDING, DESCENDING, IndexModel  # noqa: E402
 
@@ -21,6 +22,8 @@ import routes_cases  # noqa: E402
 import routes_ops  # noqa: E402
 import analytics  # noqa: E402
 from seed import seed_demo  # noqa: E402
+from clerk_auth import verify_session_token  # noqa: E402
+import realtime  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
@@ -110,11 +113,11 @@ async def rescore_on_model_upgrade():
 
 
 async def backfill_case_geo():
-    """Keep each case at its PIN area centre (fills unmapped cases and picks up dataset updates)."""
-    async for c in db.recovery_cases.find({}, {"_id": 0, "id": 1, "pin_code": 1, "lat": 1, "lng": 1}):
+    """Keep legacy or unmapped cases at their PIN area centre without overwriting precise geocodes."""
+    async for c in db.recovery_cases.find({}, {"_id": 0, "id": 1, "pin_code": 1, "city": 1, "lat": 1, "lng": 1, "geo_source": 1}):
         geo = PIN_GEO.get(c.get("pin_code") or "")
-        if geo and (c.get("lat"), c.get("lng")) != (geo[1], geo[2]):
-            await db.recovery_cases.update_one({"id": c["id"]}, {"$set": {"city": geo[0], "lat": geo[1], "lng": geo[2]}})
+        if geo and c.get("geo_source") != "mapbox" and (c.get("city"), c.get("lat"), c.get("lng"), c.get("geo_source")) != (geo[0], geo[1], geo[2], "pincode"):
+            await db.recovery_cases.update_one({"id": c["id"]}, {"$set": {"city": geo[0], "lat": geo[1], "lng": geo[2], "geo_source": "pincode"}})
 
 
 @app.on_event("startup")
@@ -123,6 +126,7 @@ async def startup():
         await db.users.update_many({"role": old}, {"$set": {"role": new}})
     await ensure_indexes()
     await backfill_case_geo()
+    app.state.redis = await realtime.configure_redis()
     asyncio.create_task(rescore_on_model_upgrade())
     app.state.seed_task = asyncio.create_task(seed_demo())
 
@@ -132,4 +136,37 @@ async def shutdown_db_client():
     app.state.seed_task.cancel()
     with suppress(asyncio.CancelledError, Exception):
         await app.state.seed_task
+    if app.state.redis:
+        await app.state.redis.aclose()
     client.close()
+
+
+@app.websocket("/api/ws/updates")
+async def live_updates(websocket: WebSocket):
+    await websocket.accept()
+    try:
+        auth = await asyncio.wait_for(websocket.receive_json(), timeout=10)
+        if not isinstance(auth, dict):
+            raise HTTPException(401, "Authentication required")
+        verify_session_token(auth.get("token", ""))
+    except (asyncio.TimeoutError, WebSocketDisconnect, HTTPException):
+        await websocket.close(code=4401, reason="Authentication required")
+        return
+    if app.state.redis is None or realtime.redis_client is None:
+        await websocket.close(code=1013, reason="Live updates are not configured")
+        return
+    async with realtime.redis_client.pubsub() as pubsub:
+        await pubsub.subscribe(realtime.CHANNEL)
+        await websocket.send_json({"type": "ready"})
+        heartbeat = time.monotonic()
+        try:
+            while True:
+                message = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1)
+                if message:
+                    await websocket.send_json({"type": "refresh"})
+                    heartbeat = time.monotonic()
+                elif time.monotonic() - heartbeat >= 25:
+                    await websocket.send_json({"type": "ping"})
+                    heartbeat = time.monotonic()
+        except (WebSocketDisconnect, RuntimeError):
+            return

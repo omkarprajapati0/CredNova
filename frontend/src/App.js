@@ -7,6 +7,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { useTheme } from "@/lib/theme";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
 import { MeProvider, GpsProvider, useMe } from "@/context/AppContext";
+import { RealtimeProvider } from "@/context/RealtimeContext";
 import AppShell from "@/components/layout/AppShell";
 import { LoadingBlock } from "@/components/common";
 import AuthLayout from "@/pages/AuthLayout";
@@ -73,8 +74,9 @@ function Protected() {
     <>
       <Show when="signed-in">
         <MeProvider>
-          <GpsProvider>
-            <Routes>
+          <RealtimeProvider>
+            <GpsProvider>
+              <Routes>
               <Route path="/" element={<Home />} />
               <Route element={<Gate allow={STAFF}><AppShell /></Gate>}>
                 <Route path="/manager" element={<Gate allow={M}><ManagerDashboard /></Gate>} />
@@ -92,8 +94,9 @@ function Protected() {
                 <Route path="/history/:kind" element={<History />} />
               </Route>
               <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </GpsProvider>
+              </Routes>
+            </GpsProvider>
+          </RealtimeProvider>
         </MeProvider>
       </Show>
       <Show when="signed-out"><Navigate to="/sign-in" replace state={{ from: loc.pathname }} /></Show>

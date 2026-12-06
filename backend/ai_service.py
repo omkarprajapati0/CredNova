@@ -6,7 +6,7 @@ import logging
 from core import db, new_id, now_iso
 from risk_engine import get_config, score_case
 
-logger = logging.getLogger("recoveriq.ai")
+logger = logging.getLogger("crednova.ai")
 
 
 async def _llm_json(prompt_template: str, provider: str, model: str, text: str) -> dict:

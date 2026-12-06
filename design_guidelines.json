@@ -1,5 +1,5 @@
 {
-  "name": "RecoverIQ",
+  "name": "CredNova",
   "description": "AI-Powered Debt Recovery & Collection Management Platform; Operations Managers and Field Recovery Agents on Desktop & Mobile (India locale: ₹ INR, Lakh/Cr support, DD/MM/YYYY)",
   "build_now": "Deliver Manager & Agent dashboards with gradient KPI tiles, Risk donut, Leaflet overdue map, Case Management with allocation & AI scores, and interactive Public Payment sandbox.",
   "tokens": {
@@ -108,7 +108,7 @@
   ],
   "first_run": [
     "Demo data: 24 realistic Indian enterprise loan accounts (HDFC, Bajaj Finance, ICICI borrower personas) across Mumbai, Bengaluru, Delhi NCR, Pune, Chennai; amounts in ₹25,000 to ₹18,50,000; DPD buckets 30, 60, 90, 120+; fully populated timelines with call recordings, PTP promises, and field agent GPS coords.",
-    "The sign-in page shows RecoverIQ neural shield emblem, demo quick-login pills ('Login as Recovery Manager' / 'Login as Field Officer'), and real-time security badges (ISO 27001, RBI Digital Lending Compliant)."
+    "The sign-in page shows CredNova branding and real-time security badges only when verified; do not imply certifications that have not been independently confirmed."
   ],
   "customer_pages": [
     "Public Payment Sandbox (`/pay/:token`): One-click mobile-responsive settlement portal showing verified lender credentials, transparent fee waiver option (OTS - One Time Settlement discount), dynamic UPI QR code generator, payment proof upload, and instant downloadable NOC / settlement letter.",

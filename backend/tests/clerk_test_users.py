@@ -25,7 +25,7 @@ if __name__ == "__main__":
     cmd, args = sys.argv[1], sys.argv[2:]
     if cmd == "create":
         for e in args:
-            u = bapi("POST", "/users", {"email_address": [e], "password": "RecoverIQ-Demo-2026!", "first_name": "TEST_" + e.split("+")[0],
+            u = bapi("POST", "/users", {"email_address": [e], "password": "CredNova-Demo-2026!", "first_name": "TEST_" + e.split("+")[0],
                                          "last_name": "User", "skip_password_checks": True})
             print(e, u["id"])
     elif cmd == "delete":

@@ -12,6 +12,7 @@ import { GlassCard, RiskBadge, StatusBadge, LoadingBlock, ErrorState, EmptyState
 import CaseActionDialog from "@/components/case/CaseActionDialog";
 import ReceiptDialog from "@/components/case/ReceiptDialog";
 import { useApi, apiError } from "@/lib/api";
+import { useRealtimeInterval } from "@/context/RealtimeContext";
 import { useMe, useGps } from "@/context/AppContext";
 import { inr, fmtDate, fmtDateTime, label } from "@/lib/format";
 
@@ -119,7 +120,7 @@ export default function CaseDetail() {
   const [mode, setMode] = useState(null);
   const [rerunning, setRerunning] = useState(false);
   const [receipt, setReceipt] = useState(null);
-  const q = useQuery({ queryKey: ["case", id], queryFn: async () => (await api.get(`/cases/${id}`)).data, refetchInterval: 20000 });
+  const q = useQuery({ queryKey: ["case", id], queryFn: async () => (await api.get(`/cases/${id}`)).data, refetchInterval: useRealtimeInterval(20000) });
   const refresh = () => qc.invalidateQueries({ queryKey: ["case", id] });
   if (q.isLoading) return <LoadingBlock rows={8} h="h-20" />;
   if (q.error) return <ErrorState message={apiError(q.error)} onRetry={q.refetch} />;
@@ -152,14 +153,17 @@ export default function CaseDetail() {
       <div className="no-print flex flex-wrap gap-2" data-testid="case-actions-bar">
         <Button asChild className="bg-emerald-600 hover:bg-emerald-500"><a href={`tel:${c.phone}`} data-testid="call-customer-btn"><Phone className="mr-1.5 h-4 w-4" />Call {c.phone}</a></Button>
         {actions.map(([m, t, I]) => <Button key={m} variant="outline" disabled={closed && ["payment", "ptp"].includes(m)} onClick={() => setMode(m)} data-testid={`case-action-${m}`}><I className="mr-1.5 h-4 w-4" />{t}</Button>)}
-        <Button variant="outline" onClick={remind} data-testid="case-action-reminder"><Send className="mr-1.5 h-4 w-4" />Email reminder</Button>
+        <Button variant="outline" onClick={remind} data-testid="case-action-reminder"><Send className="mr-1.5 h-4 w-4" />Send reminder</Button>
       </div>
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
         <div className="space-y-4 xl:col-span-2">
           <GlassCard title="Customer & Loan" testId="customer-details">
             <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-3">
               {[["Phone", <a href={`tel:${c.phone}`} className="text-sky-300"><Phone className="mr-1 inline h-3 w-3" />{c.phone}</a>], ["Email", <a href={`mailto:${c.email}`} className="break-all text-sky-300"><Mail className="mr-1 inline h-3 w-3" />{c.email}</a>],
-                ["Location", <span><MapPin className="mr-1 inline h-3 w-3" />{c.city || "Unmapped"} ({c.pin_code})</span>], ["EMI due date", fmtDate(c.emi_due_date)], ["Missed EMIs", c.missed_emis],
+                ["Location", <span><MapPin className="mr-1 inline h-3 w-3" />{c.city || "Unmapped"} ({c.pin_code}) · {c.geo_source === "mapbox" ? "address geocode" : "PIN-code estimate"}</span>],
+                ...(c.geo_reason ? [["Location note", c.geo_reason]] : []),
+                ...(c.address ? [["Customer address", c.address]] : []), ["SMS reminders", c.sms_opt_in ? "Customer opted in" : "Not opted in"],
+                ["EMI due date", fmtDate(c.emi_due_date)], ["Missed EMIs", c.missed_emis],
                 ["Payment history", <span className="font-mono text-xs">{c.payment_history || "—"}</span>], ["Broken promises", c.broken_promises], ["Follow-up", fmtDate(c.follow_up_date)], ["Loan outstanding", inr(loan?.outstanding)]].map(([k, v]) => (
                 <div key={k}><dt className="label-xs">{k}</dt><dd className="mt-0.5 text-slate-200">{v}</dd></div>
               ))}

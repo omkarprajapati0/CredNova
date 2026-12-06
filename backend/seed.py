@@ -33,7 +33,7 @@ async def seed_demo():
     rnd = random.Random(42)
     agents = []
     for name, pins, city, cap, key in AGENTS:
-        a = {"id": new_id(), "user_id": None, "demo_key": key, "name": name, "email": f"{key}@demo.recoveriq.in", "phone": "",
+        a = {"id": new_id(), "user_id": None, "demo_key": key, "name": name, "email": f"{key}@demo.crednova.in", "phone": "",
              "pin_codes": pins, "city": city, "capacity": cap, "available": key != "sneha", "is_demo": True, "created_at": iso(now())}
         await db.agents.insert_one(dict(a)); agents.append(a)
     pins = list(PIN_GEO.keys())

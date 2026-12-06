@@ -12,9 +12,11 @@ from core import (db, new_id, now_iso, ROLES, ROLE_LABELS, RANK, IN_ENV, effecti
 from pymongo import ReturnDocument
 from case_service import create_case, assign_case, agent_workload
 from ai_service import analyse_case
+from mapbox_service import geocode_address
 from risk_engine import get_config, DEFAULT_CONFIG
 from analytics import agent_stats
-from location_service import rank_agents, rank_option, sort_key, plan_auto, public_position
+from location_service import rank_option, sort_key, public_position, rank_agents_with_routes, plan_auto_with_routes
+from realtime import publish_refresh
 
 router = APIRouter(prefix="/api")
 
@@ -252,12 +254,14 @@ async def my_location(body: LocationIn, member: dict = Depends(require_role("age
     res = await db.agents.update_one({"user_id": member["user_id"], "on_duty": True}, {"$set": {"location": loc}})
     if not res.matched_count:
         raise HTTPException(409, "Go on duty to share your location")
+    await publish_refresh()
     return {"ok": True, "at": loc["at"]}
 
 
 @router.post("/agents/me/availability")
 async def my_availability(body: AvailabilityIn, member: dict = Depends(require_staff)):
     await db.agents.update_one({"user_id": member["user_id"]}, {"$set": {"available": body.available}})
+    await publish_refresh()
     return {"ok": True}
 
 # ---------- cases ----------
@@ -366,12 +370,18 @@ def validate_record(raw: dict) -> tuple[dict, list[str]]:
     if not re.fullmatch(r"\d{6}", rec["pin_code"]):
         errs.append("PIN Code must be 6 digits")
     rec["payment_history"] = g("payment_history")[:120]
+    rec["address"] = g("address")[:500]
+    consent = g("sms_opt_in").lower()
+    if consent not in ("", "true", "false", "yes", "no", "1", "0"):
+        errs.append("SMS Opt-in must be yes/no or true/false")
+    rec["sms_opt_in"] = consent in ("true", "yes", "1")
     return rec, errs
 
 
 HEADER_MAP = {"customerid": "customer_code", "customername": "customer_name", "loannumber": "loan_number",
               "outstandingamount": "outstanding", "emiduedate": "emi_due_date", "dpd": "dpd", "phonenumber": "phone",
-              "phone": "phone", "email": "email", "pincode": "pin_code", "previouspaymenthistory": "payment_history"}
+              "phone": "phone", "email": "email", "pincode": "pin_code", "previouspaymenthistory": "payment_history",
+              "address": "address", "customeraddress": "address", "smsoptin": "sms_opt_in"}
 REQUIRED = ["customer_code", "customer_name", "loan_number", "outstanding", "emi_due_date", "dpd", "phone", "email", "pin_code", "payment_history"]
 
 
@@ -466,6 +476,8 @@ class CaseIn(BaseModel):
     email: str
     pin_code: str
     payment_history: str = ""
+    address: str = Field(default="", max_length=500)
+    sms_opt_in: bool = False
 
 
 @router.post("/cases")
@@ -488,6 +500,8 @@ class CaseEditIn(BaseModel):
     pin_code: str
     dpd: int = Field(ge=0, le=3650)
     emi_due_date: str
+    address: str = Field(default="", max_length=500)
+    sms_opt_in: bool = False
 
 
 @router.put("/cases/{case_id}")
@@ -496,10 +510,25 @@ async def edit_case(case_id: str, body: CaseEditIn, member: dict = Depends(requi
     if not re.fullmatch(r"[6-9]\d{9}", body.phone) or not re.fullmatch(r"\d{6}", body.pin_code) or not parse_date(body.emi_due_date):
         raise HTTPException(422, "Invalid phone, PIN code or date")
     geo = PIN_GEO.get(body.pin_code)
+    address_geo = await geocode_address(body.address)
+    coordinates = address_geo.get("coordinates")
     upd = {**body.model_dump(), "email": str(body.email).lower(), "emi_due_date": parse_date(body.emi_due_date),
-           "city": geo[0] if geo else "", "lat": geo[1] if geo else None, "lng": geo[2] if geo else None, "updated_at": now_iso()}
-    await db.recovery_cases.update_one({"id": case_id}, {"$set": upd})
-    await db.customers.update_one({"id": case["customer_id"]}, {"$set": {"name": body.customer_name, "phone": body.phone, "email": upd["email"], "pin_code": body.pin_code}})
+           "city": geo[0] if geo else "", "lat": coordinates["lat"] if coordinates else geo[1] if geo else None,
+           "lng": coordinates["lng"] if coordinates else geo[2] if geo else None,
+           "geo_source": address_geo["source"], "geo_reason": address_geo.get("reason", ""), "updated_at": now_iso()}
+    unset = {}
+    if body.sms_opt_in and not case.get("sms_opt_in"):
+        upd.update({"sms_opt_in_at": now_iso(), "sms_opt_in_source": "manual", "sms_opt_in_by": member["user_id"]})
+    elif not body.sms_opt_in:
+        unset = {"sms_opt_in_at": "", "sms_opt_in_source": "", "sms_opt_in_by": ""}
+    await db.recovery_cases.update_one({"id": case_id}, {"$set": upd, **({"$unset": unset} if unset else {})})
+    await db.customers.update_one({"id": case["customer_id"]}, {"$set": {"name": body.customer_name, "phone": body.phone, "email": upd["email"], "pin_code": body.pin_code,
+                                                                          "address": body.address, "sms_opt_in": body.sms_opt_in,
+                                                                          "sms_opt_in_at": upd.get("sms_opt_in_at"),
+                                                                          "sms_opt_in_source": upd.get("sms_opt_in_source", ""),
+                                                                          "sms_opt_in_by": upd.get("sms_opt_in_by")}})
+    if unset:
+        await db.customers.update_one({"id": case["customer_id"]}, {"$unset": unset})
     await db.loans.update_one({"id": case["loan_id"]}, {"$set": {"dpd": body.dpd, "emi_due_date": upd["emi_due_date"]}})
     await add_activity(case_id, "case_update", "Customer details updated", member)
     await audit(member, "case.update", "recovery_case", case_id, {"fields": list(body.model_dump().keys())})
@@ -574,7 +603,7 @@ async def recommendations(member: dict = Depends(require_manager), case_ids: str
     f = {"id": {"$in": case_ids.split(",")}} if case_ids else {"assigned_agent_id": None, "status": {"$nin": ["recovered", "closed"]}}
     cases = await db.recovery_cases.find(f, {"_id": 0}).sort("priority", -1).limit(limit).to_list(limit)
     agents, load = await _allocation_pool()
-    return [{"case": c, "options": rank_agents(c, agents, load)[:3]} for c in cases]
+    return [{"case": c, "options": (await rank_agents_with_routes(c, agents, load))[:3]} for c in cases]
 
 
 @router.get("/allocation/case-options/{case_id}")
@@ -583,7 +612,7 @@ async def case_options(case_id: str, member: dict = Depends(require_manager)):
     case = await get_case_for(member, case_id)
     agents = await db.agents.find({}, {"_id": 0}).to_list(500)
     load = {a["id"]: await agent_workload(a["id"]) for a in agents}
-    eligible = {o["agent_id"]: o for o in rank_agents(case, agents, load)}
+    eligible = {o["agent_id"]: o for o in await rank_agents_with_routes(case, agents, load)}
     out = []
     for a in agents:
         if a["id"] == case.get("assigned_agent_id"):
@@ -607,7 +636,7 @@ async def auto_preview(body: AutoPreviewIn, member: dict = Depends(require_manag
         f["id"] = {"$in": body.case_ids}
     cases = await db.recovery_cases.find(f, {"_id": 0}).sort("priority", -1).limit(body.limit).to_list(body.limit)
     agents, load = await _allocation_pool()
-    items, unplaced = plan_auto(cases, agents, load)
+    items, unplaced = await plan_auto_with_routes(cases, agents, load)
     live = sum(1 for a in agents if (public_position(a)["position"] or {}).get("basis") == "live")
     return {"items": items, "unplaced": unplaced, "agents_available": len(agents), "agents_live": live,
             "agents": [{"id": a["id"], "name": a["name"], "workload": load[a["id"]], "capacity": a.get("capacity", 25), **public_position(a)} for a in agents]}

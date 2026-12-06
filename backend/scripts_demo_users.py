@@ -15,7 +15,7 @@ DEMO = [("neha.admin+clerk_test@example.com", "Neha", "Admin", "manager_l2", Non
         ("amit.mehta+clerk_test@example.com", "Amit", "Mehta", "manager_l1", None),
         ("amit.verma+clerk_test@example.com", "Amit", "Verma", "agent", "amit"),
         ("priya.nair+clerk_test@example.com", "Priya", "Nair", "agent", "priya")]
-PASSWORD = "RecoverIQ-Demo-2026!"
+PASSWORD = "CredNova-Demo-2026!"
 
 
 def bapi(method, path, body=None):

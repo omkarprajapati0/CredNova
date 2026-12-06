@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { GlassCard, PageHeader, LoadingBlock, ErrorState, EmptyState, StatusBadge } from "@/components/common";
 import ReceiptDialog from "@/components/case/ReceiptDialog";
 import { useApi, apiError } from "@/lib/api";
+import { useRealtimeInterval } from "@/context/RealtimeContext";
 import { inr, fmtDateTime, label } from "@/lib/format";
 
 const CONF = {
@@ -19,7 +20,7 @@ export default function History() {
   const api = useApi();
   const c = CONF[kind] || CONF.calls;
   const [receipt, setReceipt] = useState(null);
-  const q = useQuery({ queryKey: ["history", kind], queryFn: async () => (await api.get(c.path)).data, refetchInterval: 30000 });
+  const q = useQuery({ queryKey: ["history", kind], queryFn: async () => (await api.get(c.path)).data, refetchInterval: useRealtimeInterval(30000) });
   return (
     <div>
       <PageHeader title={c.title} subtitle="Your recorded field and recovery activity" />

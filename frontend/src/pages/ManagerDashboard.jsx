@@ -12,6 +12,7 @@ import { TrendChart, Donut, RISK_COLORS } from "@/components/charts";
 import FieldMap from "@/components/FieldMap";
 import CasesTable from "@/components/case/CasesTable";
 import { useApi, apiError } from "@/lib/api";
+import { useRealtimeInterval } from "@/context/RealtimeContext";
 import { useMe } from "@/context/AppContext";
 import { inr, inrShort, fmtTime, fmtDateTime } from "@/lib/format";
 
@@ -108,7 +109,7 @@ export default function ManagerDashboard() {
   const api = useApi();
   const { me } = useMe();
   const [range, setRange] = useState("30d");
-  const q = useQuery({ queryKey: ["dash-manager", range], queryFn: async () => (await api.get("/dashboard/manager", { params: { range } })).data, refetchInterval: 30000 });
+  const q = useQuery({ queryKey: ["dash-manager", range], queryFn: async () => (await api.get("/dashboard/manager", { params: { range } })).data, refetchInterval: useRealtimeInterval(30000) });
   if (q.isLoading) return <LoadingBlock rows={8} h="h-24" />;
   if (q.error) return <ErrorState message={apiError(q.error)} onRetry={q.refetch} />;
   const d = q.data;

@@ -15,7 +15,7 @@ try:
 except ModuleNotFoundError:
     from clerk_auth import require_user
 
-logger = logging.getLogger("recoveriq")
+logger = logging.getLogger("crednova")
 client = AsyncIOMotorClient(os.environ["MONGO_URL"])
 db = client[os.environ["DB_NAME"]]
 
@@ -179,6 +179,8 @@ async def audit(actor: dict | None, action: str, entity_type: str, entity_id: st
         "actor_id": actor.get("user_id") if actor else "system", "actor_name": actor.get("name") if actor else "System",
         "actor_role": actor.get("role") if actor else "system", "details": details or {}, "created_at": now_iso(),
     })
+    from realtime import publish_refresh
+    await publish_refresh()
 
 
 async def add_activity(case_id: str, type_: str, title: str, actor: dict | None, details: dict | None = None, client_id: str | None = None):
@@ -198,10 +200,12 @@ async def manager_user_ids() -> list[str]:
 
 
 async def notify(user_ids: list[str], type_: str, title: str, message: str, link: str = "", email: bool = False):
+    from realtime import publish_refresh
     from email_service import send_staff_email
     for uid in {u for u in user_ids if u}:
         await db.notifications.insert_one({"id": new_id(), "user_id": uid, "type": type_, "title": title, "message": message,
                                            "link": link, "read": False, "created_at": now_iso()})
+        await publish_refresh()
         if email:
             user = await db.users.find_one({"user_id": uid}, {"_id": 0})
             if user and user.get("notify_email", True) and user.get("email"):

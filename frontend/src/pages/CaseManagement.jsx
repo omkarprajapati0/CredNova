@@ -14,9 +14,10 @@ import { useMe } from "@/context/AppContext";
 const FIELDS = [
   ["customer_code", "Customer ID", "text"], ["customer_name", "Customer Name", "text"], ["loan_number", "Loan Number", "text"],
   ["outstanding", "Outstanding Amount (₹)", "number"], ["emi_due_date", "EMI Due Date", "date"], ["dpd", "DPD", "number"],
-  ["phone", "Phone Number", "tel"], ["email", "Email", "email"], ["pin_code", "PIN Code", "text"], ["payment_history", "Previous Payment History", "text"],
+  ["phone", "Phone Number", "tel"], ["email", "Email", "email"], ["pin_code", "PIN Code", "text"],
+  ["address", "Customer Address (optional)", "text"], ["payment_history", "Previous Payment History", "text"],
 ];
-const EDIT_FIELDS = ["customer_name", "phone", "email", "pin_code", "dpd", "emi_due_date"];
+const EDIT_FIELDS = ["customer_name", "phone", "email", "pin_code", "dpd", "emi_due_date", "address", "sms_opt_in"];
 
 function clientErrors(f, keys) {
   const e = {};
@@ -32,7 +33,7 @@ function CaseForm({ open, onOpenChange, initial, caseId }) {
   const api = useApi();
   const qc = useQueryClient();
   const editing = !!caseId;
-  const keys = editing ? EDIT_FIELDS : FIELDS.map((x) => x[0]);
+  const keys = editing ? EDIT_FIELDS : [...FIELDS.map((x) => x[0]), "sms_opt_in"];
   const [f, setF] = useState(initial || {});
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
@@ -42,8 +43,9 @@ function CaseForm({ open, onOpenChange, initial, caseId }) {
     if (Object.keys(e).length) return;
     setBusy(true);
     try {
-      if (editing) await api.put(`/cases/${caseId}`, { ...Object.fromEntries(keys.map((k) => [k, f[k]])), dpd: Number(f.dpd) });
-      else await api.post("/cases", Object.fromEntries(keys.map((k) => [k, String(f[k] ?? "")])));
+      const values = Object.fromEntries(keys.map((k) => [k, k === "sms_opt_in" ? !!f[k] : String(f[k] ?? "")]));
+      if (editing) await api.put(`/cases/${caseId}`, { ...values, dpd: Number(f.dpd) });
+      else await api.post("/cases", values);
       toast.success(editing ? "Case updated and re-scored" : "Case created and risk-scored");
       qc.invalidateQueries();
       onOpenChange(false);
@@ -61,6 +63,10 @@ function CaseForm({ open, onOpenChange, initial, caseId }) {
             </Field>
           ))}
         </div>
+        <label className="flex items-start gap-2 text-sm text-slate-300">
+          <input type="checkbox" checked={!!f.sms_opt_in} onChange={(e) => setF((o) => ({ ...o, sms_opt_in: e.target.checked }))} data-testid="case-form-sms-opt-in" />
+          Customer has explicitly consented to receive SMS reminders
+        </label>
         <DialogFooter><Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button><Button onClick={save} disabled={busy} className="bg-violet-600 hover:bg-violet-500" data-testid="case-form-submit">{busy && <Spinner className="mr-2" />}Save</Button></DialogFooter>
       </DialogContent>
     </Dialog>

@@ -86,7 +86,7 @@ export default function UploadCases() {
         </GlassCard>
         <GlassCard title="Required columns" testId="required-columns">
           <ol className="space-y-1.5 text-xs text-slate-300">{REQUIRED.map((c, i) => <li key={c}><span className="tnum mr-2 text-slate-500">{i + 1}.</span>{c}</li>)}</ol>
-          <p className="mt-3 text-[11px] text-slate-500">Dates: YYYY-MM-DD or DD/MM/YYYY. Payment history: P/M tokens (e.g. P,P,M,P) or Good / Average / Poor. Duplicate loan numbers are never imported twice.</p>
+          <p className="mt-3 text-[11px] text-slate-500">Optional CSV columns: Customer Address and SMS Opt-in (yes/no). An address enables street-level geocoding when Mapbox is configured. SMS is sent only when explicit opt-in is recorded. Dates: YYYY-MM-DD or DD/MM/YYYY. Payment history: P/M tokens or Good / Average / Poor. Duplicate loan numbers are never imported twice.</p>
         </GlassCard>
       </div>
       {result && (

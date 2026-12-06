@@ -9,12 +9,12 @@ from urllib.parse import urlparse
 
 import httpx
 
-logger = logging.getLogger("recoveriq.email")
+logger = logging.getLogger("crednova.email")
 EMAIL_BASE_URL = "https://integrations.emergentagent.com"
 EMAIL_KEY = os.environ["EMERGENT_EMAIL_KEY"]
 EMAIL_FROM_NAME = os.environ["EMAIL_FROM_NAME"]
 EMAIL_REPLY_TO = os.environ.get("EMAIL_REPLY_TO")
-DEMO_DOMAINS = ("example.com", "example.org", "demo.recoveriq.in")
+DEMO_DOMAINS = ("example.com", "example.org", "demo.crednova.in")
 
 _SHORTENERS = ("bit.ly", "tinyurl.com", "t.co", "is.gd", "cutt.ly", "goo.gl", "rebrand.ly")
 _CRED_ASK = ("reply with your password", "reply with the code", "send your password", "cvv",

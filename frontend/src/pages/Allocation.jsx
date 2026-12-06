@@ -11,9 +11,10 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogD
 import { GlassCard, PageHeader, RiskBadge, LoadingBlock, ErrorState, EmptyState, Field, Spinner } from "@/components/common";
 import FieldMap from "@/components/FieldMap";
 import { useApi, apiError } from "@/lib/api";
+import { useRealtimeInterval } from "@/context/RealtimeContext";
 import { inr, fmtDateTime } from "@/lib/format";
 
-const dist = (o) => (o.distance_km == null ? "distance unknown" : `${o.distance_km} km`);
+const dist = (o) => (o.distance_km == null ? "distance unknown" : `${o.distance_km} km${o.travel_minutes != null ? ` · ${o.travel_minutes} min road` : " · straight-line"}`);
 
 export function BasisTag({ basis }) {
   if (!basis) return <span className="rounded-full bg-slate-700/40 px-1.5 py-0.5 text-[10px] text-slate-400">no location</span>;
@@ -62,7 +63,7 @@ function AssignDialog({ target, onClose }) {
         <DialogHeader><DialogTitle>{reassign ? "Reassign case" : "Assign case"} {target.case.case_number}</DialogTitle>
           <DialogDescription>{target.case.customer_name} · {inr(target.case.outstanding)} · {target.case.dpd} DPD · PIN {target.case.pin_code}{target.case.city ? ` (${target.case.city})` : ""}{reassign && ` · currently ${target.case.assigned_agent_name}`}</DialogDescription></DialogHeader>
         <div className="space-y-3">
-          <Field label="Agents, nearest first" hint="Live = on-duty agent's current location · Area = closest PIN they cover">
+          <Field label="Agents, nearest first" hint="Road distance/time uses Mapbox where available; otherwise distance is straight-line. Live = on-duty GPS · Area = coverage area">
             {opts.isLoading ? <LoadingBlock rows={3} h="h-10" /> : opts.error ? <ErrorState message={apiError(opts.error)} /> : (
               <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1" data-testid="assign-agent-list">
                 {opts.data.map((o, i) => (
@@ -180,7 +181,7 @@ export default function Allocation() {
   const [target, setTarget] = useState(null);
   const [auto, setAuto] = useState(false);
   const recs = useQuery({ queryKey: ["recs", caseParam], queryFn: async () => (await api.get("/allocation/recommendations", { params: { case_ids: caseParam, limit: 25 } })).data });
-  const agents = useQuery({ queryKey: ["agents"], queryFn: async () => (await api.get("/agents")).data, refetchInterval: 30000 });
+  const agents = useQuery({ queryKey: ["agents"], queryFn: async () => (await api.get("/agents")).data, refetchInterval: useRealtimeInterval(30000) });
   const hist = useQuery({ queryKey: ["assign-history"], queryFn: async () => (await api.get("/allocation/history")).data });
   const mapPoints = useMemo(() => [
     ...(recs.data || []).map(({ case: c }) => ({ lat: c.lat, lng: c.lng, kind: "case", risk: c.risk_category, title: `${c.case_number} · ${c.customer_name}`, subtitle: `PIN ${c.pin_code} · unassigned`, amount: c.outstanding, link: `/cases/${c.id}` })),

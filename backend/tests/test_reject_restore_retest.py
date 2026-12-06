@@ -26,7 +26,7 @@ def tu():
     made = {}
     for k, portal in want.items():
         email = f"test_rst{k}{TAG}+clerk_test@example.com"
-        u = bapi("POST", "/users", {"email_address": [email], "password": "RecoverIQ-Demo-2026!", "first_name": "TEST_rst" + k,
+        u = bapi("POST", "/users", {"email_address": [email], "password": "CredNova-Demo-2026!", "first_name": "TEST_rst" + k,
                                      "last_name": "User", "skip_password_checks": True})
         c = Client(u["id"])
         assert c.get("/me").json()["role"] == "pending"

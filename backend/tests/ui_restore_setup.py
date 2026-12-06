@@ -5,7 +5,7 @@ from test_reject_signups import Client, mongo, STAFF, bapi  # noqa: E402
 
 if sys.argv[1] == "setup":
     email = f"test_rstui{uuid.uuid4().hex[:5]}+clerk_test@example.com"
-    u = bapi("POST", "/users", {"email_address": [email], "password": "RecoverIQ-Demo-2026!", "first_name": "TEST_rstui",
+    u = bapi("POST", "/users", {"email_address": [email], "password": "CredNova-Demo-2026!", "first_name": "TEST_rstui",
                                  "last_name": "User", "skip_password_checks": True})
     c = Client(u["id"]); c.get("/me"); c.post("/me/access-request", json={"portal": "agent"})
     print(Client(STAFF["l1"]).post(f"/signups/{u['id']}/reject", json={"reason": "TEST_ui"}).status_code)
