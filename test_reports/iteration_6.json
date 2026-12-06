@@ -1,0 +1,20 @@
+{
+  "summary": "Retest of the iteration 5 review fixes. Backend: the new tests/test_reject_restore_retest.py passes 13/13, and the old test_reject_signups.py still passes 14/14 (27/27 with -n 0). (1) Atomic reject: 6 reject requests fired at once by L1 and L2 gave exactly one 200 and five 404s, with one audit entry and one 'declined' notification. Rejecting a user who was already given the agent role returns 404 with no audit, no notification and no rejected fields. Rejecting an unknown id returns 404. (2) Restore: L1 gets 403 and the DB is unchanged. Restoring a pending-but-not-declined user, an agent, or an unknown id returns 404. L2 restore returns 200 {user_id, rejected:false}; all 5 rejected* fields are removed, role and requested_role are kept, the user is back in GET /signups, there is a user.restore_signup audit entry, and /me and /users show rejected as false. A second restore returns 404, and a restored user can be rejected again. (3) set_role notify: pending→agent sends 'You're approved' mentioning Field Agent; declined→manager_l1 sends one more 'You're approved' mentioning Manager · Level 1; agent→manager_l1 and pending→pending send none; L1 PATCH returns 403. UI (1920x1080, L2 neha.admin): Settings → Users & roles showed the Declined tag and the user-restore-{email} button. Clicking it showed the 'Back on the waiting list' toast, and the tag and button disappeared. On /agents, 'Waiting for approval (1)' listed the TEST user with Approve as Manager, Approve as Agent and Reject. No 4xx/5xx API responses.",
+  "backend_issues": {"critical": [], "minor": [
+    {"endpoint": "POST /api/signups/{id}/reject", "issue": "The update_one filter leaves out **IN_ENV (find_one has it). This is harmless because user_id is unique. Cosmetic only."}
+  ]},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/backend/tests/test_reject_restore_retest.py", "/app/backend/tests/test_reject_signups.py", "/app/test_reports/pytest/pytest_reject_restore.xml"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "restore_signup does not notify the user, so their bell still shows the old 'Access request declined' notification while they are back on the waiting list. Optional.",
+    "set_role reads target and then calls update_one without a role filter, so it is not atomic. Two L2 managers changing a pending user's role at the same moment could both send 'You're approved'. Low risk.",
+    "PATCH role to 'pending' on a declined user also clears the rejected fields. In effect this is a second restore path, and it does not write a restore audit entry (it is logged as role_change). Acceptable."
+  ],
+  "updated_files": ["/app/backend/tests/test_reject_restore_retest.py (new)", "/app/backend/tests/ui_restore_setup.py (new helper for UI test setup and cleanup)"],
+  "success_rate": {"backend": "100% (27/27)", "frontend": "100% of requested flows"},
+  "seed_data_creation": "Created 4 TEST Clerk users in the pytest fixture and 1 for the UI test. All were deleted from Clerk and from Mongo users, agents and notifications by id or email. Audit entries are left in place. Real users were not touched: prabhuganesha06 is still manager_l1 and it24.ganesh.prabhu is still an agent.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "cd /app/backend && python -m pytest tests/test_reject_restore_retest.py tests/test_reject_signups.py -n 0. For the UI: python tests/ui_restore_setup.py setup creates a declined TEST user and prints its uid and email; python tests/ui_restore_setup.py clean <uid> removes it."
+}

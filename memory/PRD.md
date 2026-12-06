@@ -29,6 +29,7 @@ Manager L2 (admin), Manager L1, Field Agent (mobile), Customer (public sandbox p
 - 2026-12-06 (restore): env files recreated after import, new Clerk app, demo users re-seeded (incl. demo L2 neha.admin+clerk_test).
 - 2026-12-06: Manager sign-in fix: pending users record requested portal (POST /api/me/access-request); pending page shows Manager vs Field Agent request; L2 can Approve as Manager (POST /api/signups/{id}/approve-manager → manager_l1, confirm dialog); ADMIN_EMAIL pending users auto-promoted to L2 on next sign-in; portal tabs on /sign-up too.
 - 2026-12-06: Location-based allocation: agents go On duty to share live location (throttled 1/min or 150 m + 60 s heartbeat; off duty clears it; idempotent /agents/me/duty, /agents/me/location); all-India PIN centres (India Post directory, data/in_pin_geo.json, startup re-geocode); nearest-first recommendations & manual picker (/allocation/case-options/{id}) with live/area basis; one-click Auto-allocate preview/apply (/allocation/auto/preview|apply, greedy nearest with capacity, source auto_location); allocation map with agent markers.
+- 2026-12-06: Reject sign-ups: Reject button + optional reason on waiting list (POST /api/signups/{id}/reject, atomic; L1 only for agent requests, L2 for manager requests); declined users see "Access request declined" page + email; L2 can restore to waiting list (POST /api/users/{id}/restore) or give a role (notifies "You're approved").
 
 ## Backlog
 - P0: (done) ADMIN_EMAIL set to it24.omkar.prajapati@kccemsr.edu.in – Level 2 manager
