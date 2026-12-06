@@ -318,8 +318,9 @@ class PaymentIn(BaseModel):
 async def create_payment(case_id: str, body: PaymentIn, member: dict = Depends(require_staff)):
     case = await get_case_for(member, case_id)
     _owner_ok(member, case)
-    if body.amount > case["outstanding"]:
-        raise HTTPException(422, "Amount exceeds the outstanding balance")
+    pending = await db.payments.find({"case_id": case_id, "status": {"$in": ["pending", "processing"]}}, {"_id": 0, "amount": 1}).to_list(100)
+    if body.amount + sum(x["amount"] for x in pending) > case["outstanding"] + 0.001:
+        raise HTTPException(422, "Amount plus open payment links exceeds the outstanding balance")
     if case["status"] in ("recovered", "closed"):
         raise HTTPException(409, "Case is already closed")
     token = secrets.token_urlsafe(18)
@@ -391,17 +392,24 @@ async def process_webhook(raw: bytes, signature: str) -> dict:
         await notify([p.get("agent_user_id")], "payment", "Payment failed", f"{p['customer_name']} · ₹{p['amount']:,.0f}", f"/cases/{p['case_id']}")
         return {"status": "failed"}
     receipt = f"RIQ-SIM-{datetime.now().strftime('%Y%m%d')}-{secrets.token_hex(3).upper()}"
-    res = await db.payments.update_one({"id": p["id"], "status": "pending"}, {"$set": {
+    claimed = await db.payments.update_one({"id": p["id"], "status": "pending"}, {"$set": {"status": "processing", "updated_at": now_iso()}})
+    if not claimed.modified_count:
+        return {"duplicate": True, "message": "Payment already finalised"}
+    # Atomic balance decrement: only applies while the remaining balance still covers this payment.
+    case = await db.recovery_cases.find_one_and_update({"id": p["case_id"], "outstanding": {"$gte": p["amount"] - 0.001}},
+                                                       {"$inc": {"outstanding": -p["amount"]}}, projection={"_id": 0}, return_document=True)
+    if not case:
+        await db.payments.update_one({"id": p["id"]}, {"$set": {"status": "failed", "failure_reason": "Amount exceeds remaining balance", "updated_at": now_iso()}})
+        await audit(None, "payment.rejected_over_balance", "payment", p["id"], {"amount": p["amount"]})
+        raise HTTPException(409, "Payment exceeds the remaining balance and was not applied")
+    new_bal = round(max(case["outstanding"], 0), 2)
+    status = "recovered" if new_bal <= 0.001 else "partially_paid"
+    await db.recovery_cases.update_one({"id": case["id"]}, {"$set": {"outstanding": new_bal, "status": status, "updated_at": now_iso(),
+                                                                     **({"closed_at": now_iso(), "flagged": False} if status == "recovered" else {})}})
+    await db.loans.update_one({"id": case["loan_id"]}, {"$set": {"outstanding": new_bal, "updated_at": now_iso()}})
+    await db.payments.update_one({"id": p["id"]}, {"$set": {
         "status": "successful", "transaction_reference": ev["gateway_reference"], "payment_date": now_iso(), "verified_at": now_iso(),
         "receipt_number": receipt, "verification": "hmac_sha256_webhook", "updated_at": now_iso()}})
-    if not res.modified_count:
-        return {"duplicate": True, "message": "Payment already finalised"}
-    case = await db.recovery_cases.find_one({"id": p["case_id"]}, {"_id": 0})
-    new_bal = round(max(case["outstanding"] - p["amount"], 0), 2)
-    status = "recovered" if new_bal <= 0 else "partially_paid"
-    await db.recovery_cases.update_one({"id": case["id"]}, {"$set": {"outstanding": new_bal, "status": status, "updated_at": now_iso(),
-                                                                     **({"closed_at": now_iso(), "flagged": False} if new_bal <= 0 else {})}})
-    await db.loans.update_one({"id": case["loan_id"]}, {"$set": {"outstanding": new_bal, "updated_at": now_iso()}})
     await add_activity(case["id"], "payment", f"Payment ₹{p['amount']:,.0f} verified (sandbox) – balance ₹{new_bal:,.0f}", None,
                        {"receipt": receipt, "transaction_id": p["transaction_id"]})
     await audit(None, "payment.verified", "payment", p["id"], {"amount": p["amount"], "receipt": receipt, "mode": "simulation", "new_balance": new_bal})
@@ -422,19 +430,28 @@ async def payment_webhook(request: Request):
     return await process_webhook(await request.body(), request.headers.get("x-riq-signature", ""))
 
 
+async def _own_case_ids(member: dict) -> list[str]:
+    return [c["id"] for c in await db.recovery_cases.find({"assigned_agent_user_id": member["user_id"]}, {"_id": 0, "id": 1}).to_list(5000)]
+
+
+async def _history_scope(member: dict) -> dict:
+    # Agents see history only for cases currently assigned to them.
+    return {} if is_manager(member) else {"case_id": {"$in": await _own_case_ids(member)}}
+
+
 @router.get("/payments")
 async def list_payments(member: dict = Depends(require_staff), status: str = "", case_id: str = ""):
-    f = {} if is_manager(member) else {"agent_user_id": member["user_id"]}
+    f = await _history_scope(member)
     if status:
         f["status"] = status
     if case_id:
-        f["case_id"] = case_id
+        f["case_id"] = case_id if is_manager(member) or case_id in f["case_id"]["$in"] else "__none__"
     return await db.payments.find(f, {"_id": 0, "link_token": 0}).sort("created_at", -1).to_list(500)
 
 
 @router.get("/payments/{payment_id}/receipt")
 async def receipt(payment_id: str, member: dict = Depends(require_staff)):
-    p = await db.payments.find_one({"id": payment_id, **({} if is_manager(member) else {"agent_user_id": member["user_id"]})}, {"_id": 0, "link_token": 0})
+    p = await db.payments.find_one({"id": payment_id, **(await _history_scope(member))}, {"_id": 0, "link_token": 0})
     if not p or p["status"] not in ("successful", "refunded"):
         raise HTTPException(404, "Receipt available only for verified payments")
     return p
@@ -492,13 +509,13 @@ async def remind_due(member: dict = Depends(require_manager)):
 
 @router.get("/my/calls")
 async def my_calls(member: dict = Depends(require_staff)):
-    f = {} if is_manager(member) else {"agent_user_id": member["user_id"]}
+    f = await _history_scope(member)
     return await db.call_logs.find(f, {"_id": 0}).sort("created_at", -1).to_list(300)
 
 
 @router.get("/my/visits")
 async def my_visits(member: dict = Depends(require_staff), status: str = ""):
-    f = {} if is_manager(member) else {"agent_user_id": member["user_id"]}
+    f = await _history_scope(member)
     if status:
         f["status"] = status
     return await db.field_visits.find(f, {"_id": 0}).sort("scheduled_at", -1).to_list(300)

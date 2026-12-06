@@ -1,0 +1,29 @@
+# RecoverIQ – PRD
+
+## Original problem statement
+"MASTER DEVELOPMENT PROMPT – RecoverIQ – AI-Powered Debt Recovery & Collection Management Platform. Tagline: One Case. One Trail. Full Visibility." Full 21-part spec (Manager & Agent dashboards per reference images, Supabase auth/RLS/realtime/storage/edge functions, CSV import with validation & duplicate detection, deterministic configurable AI risk engine + LLM sentiment/recommendations with fallback, allocation engine with history, agent recovery workflow incl. calls/notes/visits/GPS/PTP/payment links, offline queue, Promise-to-Pay with broken escalation, payment verification via signed webhooks & idempotency with sandbox mode, analytics/reports/CSV export/print, notifications, audit logs, security, GPS privacy, responsible recovery, testing, README/.env.example/demo credentials).
+User choices: sign-in Email + Google; LLM Claude Opus 5.5; payments default (no keys → clearly labelled sandbox simulation); in-app + real email; L2 manager email skipped.
+
+## Architecture
+React (CRA/craco JS, Tailwind, shadcn, Recharts, react-leaflet + OSM) + FastAPI + MongoDB (platform stack replaces Supabase). Emergent-managed Clerk auth; server-side role & ownership checks replace RLS. Emergent LLM key (Claude Opus 5.5) via emergentintegrations; Emergent-managed email. Polling replaces realtime.
+Backend modules: core.py (db, roles, scope, audit, notify), risk_engine.py, ai_service.py, case_service.py, routes_cases.py, routes_ops.py, analytics.py, email_service.py, seed.py, server.py.
+
+## Personas
+Manager L2 (admin), Manager L1, Field Agent (mobile), Customer (public sandbox pay page).
+
+## Implemented (2026-12-06)
+- Auth, roles (pending default), protected routes, login/logout audit, profile/prefs, users & roles admin (L2)
+- Manager dashboard (KPIs, trend 7D/30D/90D/1Y, risk donut, agent performance, locations map, recent cases/activity, key insights, AI insights, quick actions incl. reminders, overdue table)
+- Agent dashboard (KPIs, my cases filters, field map, quick actions, progress ring, today's activity, upcoming visits/promises), opt-in GPS
+- CSV upload (preview, server validation, in-file/DB duplicates, re-import guard, summary, history), manual entry, edit, delete (L2)
+- Risk engine riq-det-1.0 configurable; assessments stored; LLM sentiment/recommendations with fallback & retry
+- Allocation recommendations, assign/reassign with reason, history, workload; agents management
+- Case detail: calls, notes, visits with GPS check-in/out, PTP (validation, transitions, broken→flag+notify+AI), payment links, status, email reminder, timeline, receipts
+- Sandbox payment gateway: HMAC webhook, idempotent events, atomic balance decrement, open-link cap, receipts, refunds (L2)
+- Analytics, Reports (filters, CSV export, print), Audit logs, Notifications (bell, digest), offline activity queue
+- Fixes after test iteration 1: payment over-balance protection + atomic balance, agent history scoped to current cases, query cache cleared on sign-out/user switch
+
+## Backlog
+- P0: (done) ADMIN_EMAIL set to it24.omkar.prajapati@kccemsr.edu.in – Level 2 manager
+- P1: scheduled sweep for broken promises (cron); retry queue on 5xx; manager portfolio scoping; block assigning to agents without login; session revocation check; sample-data purge safety for shared customers
+- P2: real gateway (Razorpay), SMS, websockets realtime, wider PIN geocoding

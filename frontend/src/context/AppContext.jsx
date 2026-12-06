@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@clerk/react";
 import { useApi } from "@/lib/api";
 
 const MeCtx = createContext(null);
@@ -7,7 +8,13 @@ const GpsCtx = createContext(null);
 
 export function MeProvider({ children }) {
   const api = useApi();
-  const q = useQuery({ queryKey: ["me"], queryFn: async () => (await api.get("/me")).data, retry: 2, staleTime: 30000 });
+  const { userId } = useAuth();
+  const qc = useQueryClient();
+  const last = useRef(userId);
+  useEffect(() => {
+    if (last.current !== userId) { qc.clear(); last.current = userId; }
+  }, [userId, qc]);
+  const q = useQuery({ queryKey: ["me", userId], queryFn: async () => (await api.get("/me")).data, retry: 2, staleTime: 30000 });
   const me = q.data;
   const value = {
     me,

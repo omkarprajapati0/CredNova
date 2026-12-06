@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useClerk } from "@clerk/react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   LayoutDashboard, UploadCloud, FolderKanban, Shuffle, Users, BarChart3, FileText, ShieldCheck, Settings, LogOut,
   PhoneCall, MapPin, Wallet, UserCircle, ChevronsLeft, ChevronsRight, Menu, Search, X, Navigation, WifiOff, CloudUpload,
@@ -46,9 +46,11 @@ const Logo = ({ compact }) => (
 function useSignOut() {
   const { signOut } = useClerk();
   const api = useApi();
+  const qc = useQueryClient();
   return async () => {
     try { await api.post("/auth/event", { event: "logout" }); } catch {}
     sessionStorage.removeItem("riq-login-logged");
+    qc.clear();
     await signOut({ redirectUrl: "/sign-in" });
   };
 }
