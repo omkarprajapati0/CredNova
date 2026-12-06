@@ -55,7 +55,8 @@ export function GpsProvider({ children }) {
 
   const setDuty = useCallback((on) => {
     if (!linked) return Promise.resolve();
-    return api.post("/agents/me/duty", { on_duty: on }).catch(() => {});
+    const req = api.post("/agents/me/duty", { on_duty: on });
+    return on ? req : req.catch(() => {});
   }, [api, linked]);
 
   const stop = useCallback((silent) => {
@@ -79,6 +80,10 @@ export function GpsProvider({ children }) {
       (e) => { setError(e.code === 1 ? "Location permission denied" : "Location unavailable"); stop(); },
       { enableHighAccuracy: true, maximumAge: 30000, timeout: 20000 },
       );
+    }).catch(() => {
+      watch.current = null;
+      setActive(false);
+      setError("Could not go on duty – check your connection and try again");
     });
   }, [stop, setDuty]);
 

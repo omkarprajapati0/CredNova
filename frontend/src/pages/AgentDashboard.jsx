@@ -97,7 +97,7 @@ export default function AgentDashboard() {
         </div>
       </div>
       {gps.active && <p className="text-[11px] text-slate-400" data-testid="duty-sharing-note">While you're on duty, your managers see your live location so nearby cases can be assigned to you.{gps.lastSent ? ` Last shared ${gps.lastSent.toLocaleTimeString()}.` : ""} Going off duty stops sharing and clears it.</p>}
-      {gps.error && <ErrorState message={`${gps.error}. You can still work; GPS check-in will be unavailable until permission is granted.`} />}
+      {gps.error && <ErrorState message={gps.error.startsWith("Could not") ? gps.error : `${gps.error}. You can still work; GPS check-in will be unavailable until permission is granted.`} />}
       {!d.agent && <ErrorState message="Your account is not linked to an agent profile yet. Ask a manager to set you up as an agent." />}
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <KpiTile testId="kpi-my-cases" color="violet" icon={Briefcase} value={k.assigned} caption="My Assigned Cases" />

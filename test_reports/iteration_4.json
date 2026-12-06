@@ -1,0 +1,34 @@
+{
+  "summary": "Retest of the iteration-3 fixes. All 8 requested items PASS. Backend: test_location_allocation.py 12/12 pass with -n 0, and the new test_location_retest.py 5/5 pass. The new file covers: duty idempotency checked against Mongo (duty_since unchanged, a single duty_on audit entry, changed true/false); the first location after duty-on returns 200; off duty clears location and duty_since and a later location returns 409; sort_key and rank_agents tie-break where live beats area at equal distance; PIN 560001 maps to 12.9864,77.5924 'Bengaluru G.P.O.' and 400042 to 19.1421,72.9392 'Bhandup East'. Live check: a TEST case at PIN 400050 ranked Amit Verma (0 km live) above Rohan Sharma (0 km area, covers the PIN). Mongo: all 48 cases match PIN_GEO (0 mismatches, 0 unmapped), so the startup re-geocode worked. UI as amit.verma with geolocation granted (Bandra): 'Go on duty' sent POST duty {on_duty:true}, which returned changed:true, and then location returned 200, in that order with no 409. After reload, duty returned {on_duty:true, changed:false}, then location 200, and the label still read 'On duty'. Mongo duty_since stayed at the first value and the duty_on audit count went up only for the real off-to-on change. Heartbeat while stationary: location POSTs at +54 s and +114 s with no watch events, and the note updates to 'Last shared …'. Going off from gps-toggle-btn sent duty false (changed:true); Mongo shows on_duty false with no location; manager /allocation shows 'Off duty · PINs…' and '0 live'. While on duty the manager saw 'On duty · live 1 min ago'. Auto-allocate selects are 240px wide; '★ it24.ganesh.prabhu · 0 km' is not truncated (scrollWidth <= clientWidth on all 5 rows). assign-cancel-btn closes the assign dialog, which lists 6 options. No API errors (4xx/5xx) during the manager flows.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "data/in_pin_geo.json", "issue": "Much improved. 807 of 19,406 PINs still share coordinates with 5 or more others (was 6,842). All Mumbai 400xxx PINs now have unique coordinates and all coordinates fall inside India. Informational only."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "GpsProvider start()", "issue": "setDuty swallows errors (.catch(() => {})), so if the duty POST fails (network or 5xx) the watch still starts. The UI then shows 'On duty' while every location POST and heartbeat gets a 409 every 60 s, and the agent is not told. Suggestion: show an error and don't start the watch when the duty POST rejects. Not reproduced, found in code review.", "affected_selectors": ["gps-toggle-btn", "dashboard-gps-btn"]}
+    ],
+    "design_issues": [
+      {"screen": "/allocation map", "issues": ["The map still auto-fits to include Pune (C-10019), so the Mumbai markers cluster together at the default zoom. Cosmetic."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_location_allocation.py", "/app/backend/tests/test_location_retest.py", "/app/test_reports/pytest/pytest_location_it4.xml", "/app/test_reports/pytest/pytest_location_retest.xml"],
+  "action_items": [
+    "Optional: handle a failed duty POST in GpsProvider.start (show an error and skip the watch) instead of silently going 'on duty'"
+  ],
+  "critical_code_review_comments": [
+    "my_duty is correctly idempotent: it compares the stored on_duty with the request and returns changed:false without writing anything.",
+    "The heartbeat interval is restarted whenever 'active' changes, and it also updates sent.current, so the movement-based effect and the heartbeat don't double-send. Good.",
+    "The heartbeat's .catch does nothing. A 409 (for example duty cleared by another device or session) is ignored and the UI keeps showing On duty. Consider stopping silently (stop(true)) on a 409.",
+    "backfill_case_geo runs on every startup and scans all cases one by one. Fine at 48 cases, but consider a bulk_write as the data grows."
+  ],
+  "updated_files": ["/app/backend/tests/test_location_retest.py (new)"],
+  "success_rate": {"backend": "100% (17/17)", "frontend": "100% of requested flows"},
+  "seed_data_creation": "Created and deleted by id (via L2 DELETE /cases) 3 TEST cases with PINs 560001, 400042 and 400050 (the last one for the live tie-break check). No assignments were made and the real agent it24.ganesh.prabhu was not touched. Duty on/off audit entries for Amit Verma were added (expected). Amit Verma is left OFF duty with no location (verified in Mongo).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && set -a && . ./.env && set +a && python -m pytest tests/test_location_allocation.py tests/test_location_retest.py -n 0. test_location_retest.py reads Mongo directly (MONGO_URL/DB_NAME) for duty_since and audit counts. The heartbeat fires every 60 s from when the agent becomes active. The UI login flow and the geolocation grant are the same as in iteration 3."
+}
