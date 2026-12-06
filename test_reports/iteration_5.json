@@ -1,0 +1,35 @@
+{
+  "summary": "Tested the Reject Sign-ups feature end to end. Backend: the new tests/test_reject_signups.py passes 14/14 with -n 0, using 5 TEST Clerk users made pending through /me plus /me/access-request. Covered: L1 rejecting a request for agent access returns 200; Mongo then has rejected:true, the trimmed reject_reason, rejected_by, rejected_at, and role still 'pending'; there is a 'user.reject_signup' audit entry with the reason; the user gets an 'Access request declined' notification with the reason. Also: GET /signups leaves declined users out; a second reject returns 404 for both L1 and L2; approve-agent and approve-manager on a declined user return 404 and nothing changes; L1 rejecting a request for manager access returns 403 and the DB is untouched; L2 rejecting a manager request with no reason works (reason saved as ''); a reason over 300 characters returns 422; a pending user calling reject gets 403; a declined user's /me has rejected and reject_reason set, and /cases and /signups return 403; POST /me/access-request from a declined user changes nothing (requested_role stays the same, no new notification); GET /users shows rejected:true; PATCH role to agent removes all rejected* fields, and that user can then reach /cases (200). Regression: approve-agent as L1 still creates the agent profile, approve-manager as L1 returns 403, approve-manager as L2 returns 200 and the user becomes manager_l1. UI (1920x1080): as L1 amit.mehta on /agents, the card read 'Waiting for approval (2)'. The Reject button shows on the agent-request row and is hidden on the manager-request row, which shows 'Needs a Level 2 manager…'. Cancel closes the dialog, the row stays, and the reason field is empty on reopen. Confirming with a reason showed the toast \"TEST_uia User's request was declined\", the row disappeared and the count dropped to (1). No 4xx/5xx responses. The declined user signing in (even through the Manager tab) sees access-declined-card with the reason. /cases, /agents and /settings all show the declined card only, 'Check again' keeps it, and no access-request call is made. As L2 neha.admin: the declined user is not on /agents; the manager-request row shows both Reject and Approve as Manager. Settings → Users & roles shows the 'Declined' tag (user-declined-{email}) and the select reads 'Pending approval'. Changing the role to Field Agent removed the tag, and that user then signed in and reached /agent (agent dashboard).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/signups/{user_id}/reject", "issue": "The code checks with find_one and then calls update_one, but the update filter does not include rejected:{$ne:true} and the result's modified_count is never checked. If two managers reject at the same moment, or someone approves between the find and the update, the code still writes the audit entry and sends the 'declined' notification and email, and could mark a user who was just approved. Use find_one_and_update with the full filter (as approve_* do) and return 404 when it matches nothing. Found in code review, not reproduced."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Settings → Users & roles", "issues": ["A declined user's select shows 'Pending approval'. Picking 'Pending approval' again does not fire onValueChange, so an L2 manager cannot put a declined user back on the waiting list from the UI; they can only give a real role directly. Optional: add a 'Restore to waiting list' action."]},
+      {"screen": "Agent dashboard after reinstatement", "issues": ["The old 'Access request declined' notification is still in the bell after an L2 manager gives the user a role. Cosmetic: consider sending a 'You're approved' notification from set_role when the user was declined or pending."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_reject_signups.py", "/app/test_reports/pytest/pytest_reject_signups.xml"],
+  "action_items": [
+    "Optional: make reject_signup atomic (find_one_and_update with role:'pending', rejected:{$ne:true}; skip audit and notify when nothing matched)",
+    "Optional: when set_role reinstates a declined user, notify them; consider a way to put them back on the waiting list from the UI"
+  ],
+  "critical_code_review_comments": [
+    "Permission split is correct: on the backend, a request for manager access needs manager_l2 (403 otherwise); the frontend hides the Reject button for L1 on those rows. The two match.",
+    "approve_agent and approve_manager use find_one_and_update with rejected:{$ne:true}, so they are atomic and declined users are protected. reject_signup is not atomic (see minor issue).",
+    "access_request returns early for rejected users, so a declined user cannot ping L2 managers again by switching portal tabs. Verified.",
+    "PendingPage's useEffect also skips the POST when me.rejected is set. Verified: no access-request call is made in the UI.",
+    "The decline email goes through send_staff_email; addresses at example.com or containing +clerk_test are skipped, so no real email was sent during testing."
+  ],
+  "updated_files": ["/app/backend/tests/test_reject_signups.py (new)"],
+  "success_rate": {"backend": "100% (14/14)", "frontend": "100% of requested flows"},
+  "seed_data_creation": "Created 7 TEST Clerk users: 5 in the pytest fixture (test_rej{a-e}<tag>+clerk_test@example.com) and 2 for the UI (test_rejuia/uib+clerk_test@example.com). All were deleted from Clerk and from Mongo users, agents and notifications by id. The 'new sign-up' and 'manager access requested' notifications they triggered for managers were also deleted. Audit log entries are left in place. Real users were not touched: prabhuganesha06@gmail.com is manager_l1, approved by OMKAR PRAJAPATI at 12:26 before this run; it24.ganesh.prabhu is still an agent.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_reject_signups.py -n 0. The fixture creates and cleans up its own Clerk users. For UI sign-in of a new TEST user: portal-tab-{manager|agent}, input[name=identifier], .cl-formButtonPrimary, password, then the URL goes to /sign-in/client-trust and you type 424242 into the code input. A pending user only appears in /signups after a GET /me (creates the db.users row) and a POST /me/access-request {portal}."
+}

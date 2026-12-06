@@ -122,6 +122,10 @@ function UsersAdmin() {
     try { await api.patch(`/users/${uid}/role`, { role }); toast.success("Role updated"); qc.invalidateQueries({ queryKey: ["users"] }); qc.invalidateQueries({ queryKey: ["agents"] }); }
     catch (e) { toast.error(apiError(e)); }
   };
+  const restore = async (uid) => {
+    try { await api.post(`/users/${uid}/restore`); toast.success("Back on the waiting list"); qc.invalidateQueries({ queryKey: ["users"] }); qc.invalidateQueries({ queryKey: ["signups"] }); }
+    catch (e) { toast.error(apiError(e)); }
+  };
   if (q.isLoading) return <LoadingBlock rows={4} />;
   return (
     <GlassCard title="Users & roles" icon={Users} testId="users-admin-card">
@@ -130,6 +134,7 @@ function UsersAdmin() {
         {q.data.users.map((u) => (
           <li key={u.user_id} className="flex flex-wrap items-center gap-3 py-2.5 text-sm" data-testid={`user-row-${u.email}`}>
             <div className="min-w-0 flex-1"><div className="font-medium text-slate-100">{u.name}{u.user_id === me.user_id && " (you)"}{u.rejected && <span className="ml-2 rounded-full bg-red-500/15 px-2 py-0.5 text-[10px] font-semibold text-red-300" data-testid={`user-declined-${u.email}`}>Declined</span>}</div><div className="text-xs text-slate-500">{u.email} · joined {fmtDate(u.created_at)}</div></div>
+            {u.rejected && <Button size="sm" variant="outline" className="border-slate-700" onClick={() => restore(u.user_id)} data-testid={`user-restore-${u.email}`}>Restore to waiting list</Button>}
             <Select value={u.role} onValueChange={(v) => change(u.user_id, v)}>
               <SelectTrigger className="h-9 w-48 border-slate-700 bg-[#0b1024]" data-testid={`user-role-select-${u.email}`}><SelectValue /></SelectTrigger>
               <SelectContent>{q.data.roles.map((r) => <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>)}</SelectContent>

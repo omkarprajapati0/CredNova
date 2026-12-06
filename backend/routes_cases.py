@@ -80,8 +80,22 @@ async def set_role(user_id: str, body: RoleIn, admin: dict = Depends(require_l2)
                                                      "$unset": {"rejected": "", "rejected_at": "", "rejected_by": "", "rejected_by_name": "", "reject_reason": ""}})
     if body.role == "agent":
         await ensure_agent_profile(target)
+    if effective_role(target.get("role")) == "pending" and body.role != "pending":
+        await notify([user_id], "account", "You're approved", f"{admin.get('name', 'A Level 2 manager')} gave you {ROLE_LABELS[body.role]} access. Sign in to start.",
+                     "/", email=True)
     await audit(admin, "user.role_change", "profile", user_id, {"from": target.get("role"), "to": body.role})
     return {"user_id": user_id, "role": body.role}
+
+
+@router.post("/users/{user_id}/restore")
+async def restore_signup(user_id: str, admin: dict = Depends(require_l2)):
+    """Puts a declined sign-up back on the waiting list."""
+    res = await db.users.update_one({"user_id": user_id, "role": "pending", "rejected": True, **IN_ENV},
+                                    {"$unset": {"rejected": "", "rejected_at": "", "rejected_by": "", "rejected_by_name": "", "reject_reason": ""}})
+    if not res.modified_count:
+        raise HTTPException(404, "No declined sign-up found")
+    await audit(admin, "user.restore_signup", "profile", user_id)
+    return {"user_id": user_id, "rejected": False}
 
 
 class AgentIn(BaseModel):
@@ -134,8 +148,10 @@ async def reject_signup(user_id: str, body: RejectIn, manager: dict = Depends(re
     if target.get("requested_role") == "manager" and manager["role"] != "manager_l2":
         raise HTTPException(403, "Only a Level 2 manager can decline a manager access request")
     reason = body.reason.strip()
-    await db.users.update_one({"user_id": user_id, "role": "pending"}, {"$set": {
+    res = await db.users.update_one({"user_id": user_id, "role": "pending", "rejected": {"$ne": True}}, {"$set": {
         "rejected": True, "rejected_at": now_iso(), "rejected_by": manager["user_id"], "rejected_by_name": manager.get("name", ""), "reject_reason": reason}})
+    if not res.modified_count:
+        raise HTTPException(404, "No pending sign-up found")
     await audit(manager, "user.reject_signup", "profile", user_id, {"email": target.get("email"), "requested": target.get("requested_role"), "reason": reason})
     await notify([user_id], "account", "Access request declined",
                  "Your request for access to CredNova was declined." + (f" Reason: {reason}" if reason else "") +
