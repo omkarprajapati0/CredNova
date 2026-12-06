@@ -5,13 +5,13 @@ import { BarChart3, ShieldCheck, BrainCircuit, MapPinned, Briefcase, Navigation 
 
 const PORTALS = [["manager", "Manager", Briefcase], ["agent", "Field Agent", Navigation]];
 
-function PortalTabs() {
+function PortalTabs({ signUp }) {
   const [portal, setPortal] = useState(sessionStorage.getItem("cn-portal") || "manager");
   const pick = (p) => { setPortal(p); sessionStorage.setItem("cn-portal", p); };
   if (!sessionStorage.getItem("cn-portal")) sessionStorage.setItem("cn-portal", portal);
   return (
     <div className="w-full max-w-[400px]">
-      <p className="mb-2 text-center text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">Sign in as</p>
+      <p className="mb-2 text-center text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">{signUp ? "Sign up as" : "Sign in as"}</p>
       <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-700 bg-[#0b1024] p-1.5" role="tablist" data-testid="portal-tabs">
         {PORTALS.map(([v, l, Icon]) => (
           <button key={v} role="tab" aria-selected={portal === v} onClick={() => pick(v)} data-testid={`portal-tab-${v}`}
@@ -63,7 +63,7 @@ export default function AuthLayout({ children }) {
           <div className="text-2xl font-extrabold text-white">Cred<span className="text-violet-400">Nova</span></div>
           <div className="text-xs text-slate-400">One Case. One Trail. Full Visibility.</div>
         </div>
-        {(pathname.startsWith("/sign-in") || pathname.startsWith("/sign-up")) && <PortalTabs />}
+        {(pathname.startsWith("/sign-in") || pathname.startsWith("/sign-up")) && <PortalTabs signUp={pathname.startsWith("/sign-up")} />}
         <div data-testid="auth-form-container">{children}</div>
       </div>
     </div>

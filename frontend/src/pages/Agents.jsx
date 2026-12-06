@@ -118,7 +118,7 @@ function PendingSignups() {
           <DialogContent className="border-slate-700 bg-[#0d1329]" data-testid="approve-manager-dialog">
             <DialogHeader><DialogTitle>Approve {confirmMgr.name} as Manager?</DialogTitle>
               <DialogDescription>{confirmMgr.email} will get Manager · Level 1 access: dashboards, uploads, allocation, analytics, reports and audit logs. You can change the role later in Settings → Users & roles.</DialogDescription></DialogHeader>
-            <DialogFooter><Button variant="ghost" onClick={() => setConfirmMgr(null)}>Cancel</Button>
+            <DialogFooter><Button variant="ghost" onClick={() => setConfirmMgr(null)} data-testid="approve-manager-cancel-btn">Cancel</Button>
               <Button disabled={busy === confirmMgr.user_id} onClick={() => approveManager(confirmMgr)} className="bg-violet-600 hover:bg-violet-500" data-testid="approve-manager-confirm-btn">Approve as Manager</Button></DialogFooter>
           </DialogContent>
         </Dialog>
