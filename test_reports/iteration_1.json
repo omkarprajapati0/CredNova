@@ -1,0 +1,26 @@
+{
+  "summary": "Ran end-to-end tests on the deployed preview URL, using Playwright in the browser plus Clerk-token fetch calls from inside the page. Everything requested passed. Manager L1 and L2 signed in through the Manager tab and reached /manager, with Clerk's new-device code 424242. Agents amit.verma and priya.nair reached /agent and saw their assigned cases; My Cases and a case detail page worked. When an agent opened /manager, /upload, /agents or /allocation they were sent back to /agent. The wrong-portal card worked both ways: an agent on the Manager tab got 'Continue as Field Agent' and landed on /agent, and neha on the Field Agent tab got 'Continue as Manager' and landed on /manager. A new user on the Manager tab saw a pending page asking for 'Manager' access that must be approved by a Level 2 manager, and requested_role=manager was saved. New users on the Field Agent tab saw 'Field Agent' access text with requested_role=agent. As L2, /agents showed the signup-wants badges plus approve-manager and approve-agent buttons on every row. Approve as Manager worked: on the user's open pending page, 'Check again' took them to /manager as Manager L1. As L1, the approve-manager button was hidden and the API returned 403; approve-agent worked, with an empty-PIN check, PIN 400601 and city Thane, and the new agent then signed in to /agent. Regression: manager dashboard, cases, allocation, upload, analytics, reports and audit pages all loaded with no errors. Limitation: Clerk's own sign-up form could not be run headless because Cloudflare Turnstile (protect-check) blocks it. I created TEST users with the Clerk Backend API instead and signed them in through the portal tabs, which covers the app's part of the flow.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/sign-up (opened directly)", "issues": ["Portal tabs only appear on /sign-in. A user who opens /sign-up directly (for example from a shared link) never picks a portal, so cn-portal is unset and PendingPage falls back to asking for 'Field Agent'. The /sign-in page with withSignUp works correctly. Consider showing PortalTabs on /sign-up too."]},
+      {"screen": "/agents Waiting for approval (L2)", "issues": ["'Approve as Manager' promotes the user in one click, with no confirmation and no undo. It appears on every row, including the real pending users. Consider a confirm dialog."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/clerk_test_users.py"],
+  "action_items": [
+    "Optional: show portal tabs on /sign-up as well, or carry the chosen portal through the sign-up link",
+    "Optional: add a confirmation dialog before Approve as Manager"
+  ],
+  "critical_code_review_comments": [
+    "Same as the optional action items. Backend: approve-manager is behind require_l2, access-request checks the portal with a pattern (422 on bad input), and approving a non-pending user returns 404. All behave correctly."
+  ],
+  "updated_files": ["/app/backend/tests/clerk_test_users.py (new helper to create/delete TEST Clerk users; no app code changed)"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "Created Clerk users tnewmgr1/tnewagt1/tnewagt2+clerk_test@example.com (TEST_ names), plus their db.users rows and an agents row for tnewagt1. All were deleted afterwards by id, in both Clerk and Mongo. Left behind: audit_log entries and the 'New sign-up waiting' notifications in the managers' inboxes. Real pending users prabhuganesha06@gmail.com and it24.ganesh.prabhu@kccemsr.edu.in were not touched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Clerk sign-up in the UI is blocked headless by Turnstile. Use /app/backend/tests/clerk_test_users.py create <email> to make test users (password RecoverIQ-Demo-2026!), then sign in on /sign-in with the portal tab; enter 424242 at /sign-in/client-trust. For API calls inside the page: window.Clerk.session.getToken() then fetch('/api/...'). Clean up with the cleanup_db and delete commands, passing the user ids."
+}

@@ -81,10 +81,11 @@ function PendingSignups() {
   const { isL2 } = useMe();
   const [pick, setPick] = useState(null);
   const [busy, setBusy] = useState("");
+  const [confirmMgr, setConfirmMgr] = useState(null);
   const q = useQuery({ queryKey: ["signups"], queryFn: async () => (await api.get("/signups")).data });
   const approveManager = async (u) => {
     setBusy(u.user_id);
-    try { await api.post(`/signups/${u.user_id}/approve-manager`); toast.success(`${u.name} is now a Manager (Level 1)`); qc.invalidateQueries(); }
+    try { await api.post(`/signups/${u.user_id}/approve-manager`); toast.success(`${u.name} is now a Manager (Level 1)`); qc.invalidateQueries(); setConfirmMgr(null); }
     catch (e) { toast.error(apiError(e)); }
     setBusy("");
   };
@@ -103,7 +104,7 @@ function PendingSignups() {
               <div className="text-xs text-slate-500">{u.email}</div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {isL2 && <Button size="sm" variant={u.requested_role === "manager" ? "default" : "outline"} disabled={busy === u.user_id} onClick={() => approveManager(u)}
+              {isL2 && <Button size="sm" variant={u.requested_role === "manager" ? "default" : "outline"} disabled={busy === u.user_id} onClick={() => setConfirmMgr(u)}
                 className={u.requested_role === "manager" ? "bg-violet-600 hover:bg-violet-500" : "border-slate-700"} data-testid={`approve-manager-${u.email}`}>Approve as Manager</Button>}
               {!isL2 && u.requested_role === "manager" && <span className="text-[11px] text-slate-500">Needs a Level 2 manager for manager access</span>}
               <Button size="sm" variant={u.requested_role === "manager" ? "outline" : "default"} onClick={() => setPick(u)}
@@ -112,6 +113,16 @@ function PendingSignups() {
           </div>))}</div>
       )}
       {pick && <ApproveDialog user={pick} onClose={() => setPick(null)} />}
+      {confirmMgr && (
+        <Dialog open onOpenChange={(o) => !o && setConfirmMgr(null)}>
+          <DialogContent className="border-slate-700 bg-[#0d1329]" data-testid="approve-manager-dialog">
+            <DialogHeader><DialogTitle>Approve {confirmMgr.name} as Manager?</DialogTitle>
+              <DialogDescription>{confirmMgr.email} will get Manager · Level 1 access: dashboards, uploads, allocation, analytics, reports and audit logs. You can change the role later in Settings → Users & roles.</DialogDescription></DialogHeader>
+            <DialogFooter><Button variant="ghost" onClick={() => setConfirmMgr(null)}>Cancel</Button>
+              <Button disabled={busy === confirmMgr.user_id} onClick={() => approveManager(confirmMgr)} className="bg-violet-600 hover:bg-violet-500" data-testid="approve-manager-confirm-btn">Approve as Manager</Button></DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </GlassCard>
   );
 }

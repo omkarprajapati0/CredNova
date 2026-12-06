@@ -63,7 +63,7 @@ export default function AuthLayout({ children }) {
           <div className="text-2xl font-extrabold text-white">Cred<span className="text-violet-400">Nova</span></div>
           <div className="text-xs text-slate-400">One Case. One Trail. Full Visibility.</div>
         </div>
-        {pathname.startsWith("/sign-in") && <PortalTabs />}
+        {(pathname.startsWith("/sign-in") || pathname.startsWith("/sign-up")) && <PortalTabs />}
         <div data-testid="auth-form-container">{children}</div>
       </div>
     </div>
