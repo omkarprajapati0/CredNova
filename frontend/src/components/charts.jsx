@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
@@ -63,20 +64,40 @@ export const Donut = ({ data, centerLabel, centerValue, colors, height = 200, fo
   );
 };
 
-export const Bars = ({ data, x, bars, height = 240, money }) => (
-  <div style={{ height }} data-testid="bar-chart">
-    <ResponsiveContainer>
-      <BarChart data={data} margin={{ left: -10, right: 8, top: 8 }}>
-        <CartesianGrid stroke="#1e293b" strokeDasharray="3 3" vertical={false} />
-        <XAxis dataKey={x} tick={{ fill: "#94a3b8", fontSize: 11 }} axisLine={false} tickLine={false} interval={0} tickFormatter={(v) => { const s = String(label(v) ?? ""); return s.length > 12 ? `${s.slice(0, 11)}…` : s; }} />
-        <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={money ? inrShort : undefined} width={60} />
-        <Tooltip {...tip} cursor={{ fill: "rgba(139,92,246,.08)" }} formatter={(v, n) => [money ? inr(v) : v, n]} labelFormatter={label} />
-        {bars.length > 1 && <Legend wrapperStyle={{ fontSize: 12 }} iconType="circle" />}
-        {bars.map((b, i) => <Bar key={b.key} dataKey={b.key} name={b.name} fill={b.color || PALETTE[i]} radius={[6, 6, 0, 0]} maxBarSize={44} />)}
-      </BarChart>
-    </ResponsiveContainer>
-  </div>
-);
+const useWidth = () => {
+  const ref = useRef(null);
+  const [w, setW] = useState(0);
+  useEffect(() => {
+    if (!ref.current) return undefined;
+    const ro = new ResizeObserver(([e]) => setW(e.contentRect.width));
+    ro.observe(ref.current);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, w];
+};
+
+export const Bars = ({ data, x, bars, height = 240, money }) => {
+  const [ref, width] = useWidth();
+  const perTick = data.length ? (width - 70) / data.length : 0;
+  const angled = width > 0 && perTick < 78;
+  const maxChars = angled ? 14 : Math.max(6, Math.floor(perTick / 6.5));
+  const short = (v) => { const s = String(label(v) ?? ""); return s.length > maxChars ? `${s.slice(0, maxChars - 1)}…` : s; };
+  return (
+    <div ref={ref} style={{ height: angled ? height + 36 : height }} data-testid="bar-chart">
+      <ResponsiveContainer>
+        <BarChart data={data} margin={{ left: -10, right: 8, top: 8 }}>
+          <CartesianGrid stroke="#1e293b" strokeDasharray="3 3" vertical={false} />
+          <XAxis dataKey={x} tick={{ fill: "#94a3b8", fontSize: 11 }} axisLine={false} tickLine={false} interval={0} tickFormatter={short}
+            angle={angled ? -35 : 0} textAnchor={angled ? "end" : "middle"} height={angled ? 66 : 30} />
+          <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={money ? inrShort : undefined} width={60} />
+          <Tooltip {...tip} cursor={{ fill: "rgba(139,92,246,.08)" }} formatter={(v, n) => [money ? inr(v) : v, n]} labelFormatter={label} />
+          {bars.length > 1 && <Legend wrapperStyle={{ fontSize: 12 }} iconType="circle" itemSorter={(item) => bars.findIndex((b) => b.name === item.value)} />}
+          {bars.map((b, i) => <Bar key={b.key} dataKey={b.key} name={b.name} fill={b.color || PALETTE[i]} radius={[6, 6, 0, 0]} maxBarSize={44} />)}
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+};
 
 export const Ring = ({ pct, size = 150 }) => {
   const r = 58, c = 2 * Math.PI * r, v = Math.min(Math.max(pct || 0, 0), 100);

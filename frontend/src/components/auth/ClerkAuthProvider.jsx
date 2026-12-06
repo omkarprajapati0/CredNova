@@ -20,7 +20,7 @@ const appearance = {
   elements: {
     // Make every verification-code box visible (inactive boxes were invisible against the card)
     otpCodeFieldInputs: { gap: "8px" },
-    otpCodeFieldInput: { border: "1px solid #3b4670", backgroundColor: "#0b1024", color: "#f1f5f9", boxShadow: "none" },
+    otpCodeFieldInput: { border: "1px solid #64748b", backgroundColor: "#131b38", color: "#f1f5f9", boxShadow: "none" },
   },
 };
 

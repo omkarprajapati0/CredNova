@@ -33,9 +33,11 @@ const TILE = {
 
 export const KpiTile = ({ color = "violet", icon: Icon, value, caption, delta, spark = [], testId }) => {
   const t = TILE[color];
+  const showSpark = spark.length > 1;
+  const flat = showSpark && spark.every((v) => v === spark[0]);
   return (
-    <div data-testid={testId} className={`kpi-tile fade-up bg-gradient-to-br ${t.bg} ${t.glow} border border-white/15 p-4`}>
-      <div className="flex items-start gap-3">
+    <div data-testid={testId} className={`kpi-tile fade-up bg-gradient-to-br ${t.bg} ${t.glow} border border-white/15 p-4 ${showSpark ? "pb-10" : ""}`}>
+      <div className="relative z-10 flex items-start gap-3">
         <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/20 backdrop-blur">
           <Icon className="h-5 w-5 text-white" />
         </div>
@@ -49,11 +51,11 @@ export const KpiTile = ({ color = "violet", icon: Icon, value, caption, delta, s
           </span>
         )}
       </div>
-      {spark.length > 1 && (
-        <div className="pointer-events-none absolute bottom-0 right-0 h-12 w-2/3 opacity-70">
+      {showSpark && (
+        <div className="pointer-events-none absolute bottom-1 right-0 h-8 w-2/3 opacity-60" data-testid="kpi-sparkline">
           <ResponsiveContainer>
             <AreaChart data={spark.map((v, i) => ({ i, v }))}>
-              <Area type="monotone" dataKey="v" stroke={t.stroke} fill={t.stroke} fillOpacity={0.15} strokeWidth={2} />
+              <Area type="monotone" dataKey="v" stroke={t.stroke} fill={t.stroke} fillOpacity={flat ? 0 : 0.15} strokeWidth={2} isAnimationActive={false} />
             </AreaChart>
           </ResponsiveContainer>
         </div>
