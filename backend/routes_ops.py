@@ -252,7 +252,7 @@ async def mark_broken(ptp: dict, actor: dict | None, reason: str):
     res = await db.promise_to_pay.update_one({"id": ptp["id"], "status": "pending"}, {
         "$set": {"status": "broken", "updated_at": now_iso()}, "$push": {"history": {"status": "broken", "by": actor.get("name") if actor else "System", "at": now_iso(), "reason": reason}}})
     if not res.modified_count:
-        return
+        return False
     await db.recovery_cases.update_one({"id": ptp["case_id"]}, {"$set": {"flagged": True, "status": "follow_up", "updated_at": now_iso()}, "$inc": {"broken_promises": 1}})
     await add_activity(ptp["case_id"], "promise", f"Promise of ₹{ptp['amount']:,.0f} broken – case flagged", actor, {"text": reason})
     await audit(actor, "ptp.broken", "promise_to_pay", ptp["id"], {"reason": reason})
@@ -260,12 +260,52 @@ async def mark_broken(ptp: dict, actor: dict | None, reason: str):
     await notify(await manager_user_ids() + [ptp.get("agent_user_id")], "broken_promise", f"Broken promise on {ptp['case_number']}",
                  f"{ptp['customer_name']} missed ₹{ptp['amount']:,.0f} due {ptp['promised_date']}. Suggested: {a.get('next_best_action', '')}",
                  f"/cases/{ptp['case_id']}", email=True)
+    return True
 
 
-async def sweep_promises():
+async def sweep_promises() -> int:
     overdue = await db.promise_to_pay.find({"status": "pending", "promised_date": {"$lt": today_str()}}, {"_id": 0}).to_list(500)
+    broken = 0
     for p in overdue:
-        await mark_broken(p, None, "Promised date passed without a verified payment")
+        broken += bool(await mark_broken(p, None, "Promised date passed without a verified payment"))
+    return broken
+
+
+async def daily_promise_check(run_id: str):
+    try:
+        broken = await sweep_promises()
+        due = await db.promise_to_pay.find({"status": "pending", "promised_date": today_str()}, {"_id": 0}).to_list(500)
+        by_agent = {}
+        for p in due:
+            by_agent.setdefault(p.get("agent_user_id"), []).append(p)
+        for uid, items in by_agent.items():
+            await notify([uid], "follow_up", "Promises due today", ", ".join(f"{p['customer_name']} ₹{p['amount']:,.0f}" for p in items[:5]), "")
+        summary = f"{broken} promise(s) marked broken (cases flagged), {len(due)} due today."
+        await notify(await manager_user_ids(), "digest", "Daily promise check", summary, "/cases", email=broken > 0)
+        await audit(None, "cron.promise_check", "promise_to_pay", run_id, {"broken": broken, "due_today": len(due)})
+        await db.cron_runs.update_one({"run_id": run_id}, {"$set": {"status": "done", "broken": broken, "due_today": len(due), "finished_at": now_iso()}})
+    except Exception as e:
+        await db.cron_runs.update_one({"run_id": run_id}, {"$set": {"status": "failed", "error": str(e)[:300]}})
+
+
+@router.post("/cron/promise-check")
+async def cron_promise_check(request: Request, bg: BackgroundTasks):
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    auth = request.headers.get("authorization", "")
+    token = auth[7:] if auth.startswith("Bearer ") else ""
+    if not token or not hmac.compare_digest(token, os.environ["WEBHOOK_CRON_SECRET"]):
+        raise HTTPException(401, "Unauthorized")
+    try:
+        body = json.loads(await request.body() or b"{}")
+    except ValueError:
+        raise HTTPException(400, "Invalid body")
+    run_id = request.headers.get("x-webhook-id") or (body or {}).get("run_id") or f"manual-{today_str()}"
+    try:
+        await db.cron_runs.insert_one({"run_id": run_id, "job": "promise-check", "status": "queued", "created_at": now_iso()})
+    except DuplicateKeyError:
+        return {"accepted": True, "duplicate": True}
+    bg.add_task(daily_promise_check, run_id)
+    return {"accepted": True}
 
 
 class PtpStatusIn(BaseModel):

@@ -12,12 +12,13 @@ import { GlassCard, PageHeader, Field, LoadingBlock, ConfirmDialog, Spinner } fr
 import { useApi, apiError } from "@/lib/api";
 import { useMe } from "@/context/AppContext";
 import { fmtDate, label } from "@/lib/format";
+import { getTheme, applyTheme } from "@/lib/theme";
 
 function Profile() {
   const api = useApi();
   const { me, refetch, isAgent } = useMe();
   const { openUserProfile } = useClerk();
-  const [f, setF] = useState({ name: me.name, phone: me.phone || "", notify_email: me.notify_email ?? true, notify_inapp: me.notify_inapp ?? true, theme: me.theme || "dark" });
+  const [f, setF] = useState({ name: me.name, phone: me.phone || "", notify_email: me.notify_email ?? true, notify_inapp: me.notify_inapp ?? true, theme: getTheme() });
   const [err, setErr] = useState({});
   const [avail, setAvail] = useState(me.agent?.available ?? true);
   const save = async () => {
@@ -26,7 +27,7 @@ function Profile() {
     if (f.phone && !/^\+?\d{10,13}$/.test(f.phone)) e.phone = "10–13 digits";
     setErr(e);
     if (Object.keys(e).length) return;
-    try { await api.put("/me", f); toast.success("Profile saved"); refetch(); } catch (x) { toast.error(apiError(x)); }
+    try { await api.put("/me", f); applyTheme(f.theme); toast.success("Profile saved"); refetch(); } catch (x) { toast.error(apiError(x)); }
   };
   const toggleAvail = async (v) => { setAvail(v); try { await api.post("/agents/me/availability", { available: v }); toast.success(v ? "You're available for new cases" : "Marked unavailable"); } catch (x) { toast.error(apiError(x)); } };
   return (
@@ -48,7 +49,7 @@ function Profile() {
             <Field label="Theme">
               <Select value={f.theme} onValueChange={(v) => setF({ ...f, theme: v })}>
                 <SelectTrigger className="h-10 border-slate-700 bg-[#0b1024]" data-testid="pref-theme-select"><SelectValue /></SelectTrigger>
-                <SelectContent><SelectItem value="dark">Navy (default)</SelectItem><SelectItem value="midnight">Midnight</SelectItem></SelectContent>
+                <SelectContent><SelectItem value="dark">Dark (navy)</SelectItem><SelectItem value="light">Light</SelectItem></SelectContent>
               </Select>
             </Field>
             {isAgent && <label className="flex items-center justify-between border-t border-white/5 pt-3">Available for new case assignments<Switch checked={avail} onCheckedChange={toggleAvail} data-testid="agent-availability-switch" /></label>}

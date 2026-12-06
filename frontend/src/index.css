@@ -96,3 +96,54 @@
     .print-area * { color: #0f172a !important; }
     main { padding: 0 !important; }
 }
+
+/* ---------- Light theme (html.light) ---------- */
+html.light {
+    --background: 220 33% 97%; --foreground: 222 47% 11%; --card: 0 0% 100%; --card-foreground: 222 47% 11%;
+    --popover: 0 0% 100%; --popover-foreground: 222 47% 11%; --secondary: 220 20% 94%; --secondary-foreground: 222 47% 11%;
+    --muted: 220 20% 94%; --muted-foreground: 215 16% 40%; --accent: 220 25% 92%; --accent-foreground: 222 47% 11%;
+    --border: 220 16% 86%; --input: 220 16% 82%;
+    --riq-bg: #f4f6fb;
+}
+html.light body {
+    background: radial-gradient(1200px 600px at 10% -10%, rgba(124, 58, 237, 0.10), transparent 60%),
+        radial-gradient(900px 500px at 100% 0%, rgba(59, 130, 246, 0.08), transparent 60%), #f4f6fb;
+    color: #0f172a;
+}
+html.light .glass { background: rgba(255, 255, 255, 0.85); border-color: #e2e8f0; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06); }
+html.light .glass:hover { border-color: rgba(139, 92, 246, 0.35); box-shadow: 0 4px 20px rgba(139, 92, 246, 0.10); }
+html.light .text-white { color: #0f172a; }
+html.light .text-slate-100, html.light .text-slate-200 { color: #1e293b; }
+html.light .text-slate-300 { color: #334155; }
+html.light .text-slate-400 { color: #475569; }
+html.light .text-slate-500, html.light .text-slate-600 { color: #64748b; }
+html.light .hover\:text-white:hover, html.light .hover\:text-slate-100:hover, html.light .hover\:text-slate-200:hover, html.light .hover\:text-slate-300:hover { color: #0f172a; }
+html.light .text-red-300, html.light .text-red-200 { color: #dc2626; }
+html.light .text-amber-300, html.light .text-amber-200 { color: #b45309; }
+html.light .text-emerald-300, html.light .text-emerald-200 { color: #047857; }
+html.light .text-violet-300, html.light .text-violet-200, html.light .text-violet-400 { color: #6d28d9; }
+html.light .text-sky-300, html.light .text-sky-400 { color: #0369a1; }
+html.light .text-blue-300 { color: #1d4ed8; }
+html.light .text-teal-300 { color: #0f766e; }
+html.light .bg-\[\#0b1024\], html.light .bg-\[\#0d1329\], html.light .bg-\[\#131b38\] { background-color: #ffffff; }
+html.light .bg-\[\#0a0f24\], html.light .bg-\[\#0a0f24\]\/90 { background-color: rgba(255, 255, 255, 0.92); }
+html.light .bg-\[\#070b19\]\/80 { background-color: rgba(255, 255, 255, 0.8); }
+html.light .border-slate-700, html.light .border-slate-600, html.light .border-slate-800 { border-color: #cbd5e1; }
+html.light .border-white\/5 { border-color: #e2e8f0; }
+html.light .divide-white\/5 > * + * { border-color: #e2e8f0; }
+html.light .bg-white\/5, html.light .bg-white\/\[\.03\], html.light .bg-white\/\[\.02\] { background-color: rgba(15, 23, 42, 0.035); }
+html.light .hover\:bg-white\/5:hover, html.light .hover\:bg-white\/10:hover, html.light .hover\:bg-white\/\[\.03\]:hover { background-color: rgba(15, 23, 42, 0.06); }
+html.light .bg-slate-800, html.light .bg-slate-800\/60 { background-color: #e2e8f0; }
+html.light .label-xs { color: #64748b; }
+/* keep white text on coloured surfaces */
+html.light .kpi-tile .text-white, html.light .nav-active, html.light .nav-active *, html.light [class*="bg-gradient"].text-white,
+html.light [class*="bg-gradient"] .text-white, html.light .bg-violet-600.text-white, html.light .bg-red-500.text-white,
+html.light button[class*="bg-gradient"], html.light a[class*="bg-gradient"] { color: #ffffff; }
+html.light [data-testid="progress-ring"] text { fill: #0f172a; }
+html.light [data-testid="progress-ring"] circle:first-child { stroke: #e2e8f0; }
+html.light .leaflet-tile-pane { filter: none; }
+html.light .leaflet-container { background: #e5e7eb; }
+html.light .leaflet-popup-content-wrapper, html.light .leaflet-popup-tip { background: #fff; color: #0f172a; border-color: #e2e8f0; }
+html.light .leaflet-control-zoom a { background: #fff !important; color: #0f172a !important; border-color: #cbd5e1 !important; }
+html.light .leaflet-control-attribution { background: rgba(255, 255, 255, 0.8) !important; }
+html.light ::-webkit-scrollbar-thumb { background: #cbd5e1; }

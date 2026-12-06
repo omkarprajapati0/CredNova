@@ -30,7 +30,7 @@ class ProfileIn(BaseModel):
     phone: str = Field(default="", max_length=15)
     notify_email: bool = True
     notify_inapp: bool = True
-    theme: str = Field(default="dark", pattern="^(dark|midnight)$")
+    theme: str = Field(default="dark", pattern="^(dark|light)$")
 
 
 @router.put("/me")

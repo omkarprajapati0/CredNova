@@ -50,6 +50,7 @@ INDEXES = {
     "audit_logs": [ix("-created_at"), ix("action")],
     "import_batches": [ix("id", unique=True), ix("file_hash")],
     "settings": [ix("key", unique=True)],
+    "cron_runs": [ix("run_id", unique=True)],
 }
 
 

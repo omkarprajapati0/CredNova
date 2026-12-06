@@ -2,6 +2,7 @@ import "@/App.css";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { Show, SignIn, SignUp } from "@clerk/react";
 import { Toaster } from "@/components/ui/sonner";
+import { useTheme } from "@/lib/theme";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
 import { MeProvider, GpsProvider, useMe } from "@/context/AppContext";
 import AppShell from "@/components/layout/AppShell";
@@ -76,6 +77,7 @@ function Protected() {
 }
 
 export default function App() {
+  const [theme] = useTheme();
   return (
     <BrowserRouter>
       <ClerkAuthProvider>
@@ -86,7 +88,7 @@ export default function App() {
           <Route path="/*" element={<Protected />} />
         </Routes>
       </ClerkAuthProvider>
-      <Toaster theme="dark" richColors position="top-right" />
+      <Toaster theme={theme === "light" ? "light" : "dark"} richColors position="top-right" />
     </BrowserRouter>
   );
 }

@@ -4,8 +4,9 @@ import { useClerk } from "@clerk/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   LayoutDashboard, UploadCloud, FolderKanban, Shuffle, Users, BarChart3, FileText, ShieldCheck, Settings, LogOut,
-  PhoneCall, MapPin, Wallet, UserCircle, ChevronsLeft, ChevronsRight, Menu, Search, X, Navigation, WifiOff, CloudUpload,
+  PhoneCall, MapPin, Wallet, UserCircle, ChevronsLeft, ChevronsRight, Menu, Search, X, Navigation, WifiOff, CloudUpload, Sun, Moon,
 } from "lucide-react";
+import { useTheme } from "@/lib/theme";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -137,6 +138,7 @@ function TopBar({ onMenu }) {
   const nav = useNavigate();
   const doSignOut = useSignOut();
   const { online, pending } = useOfflineQueue();
+  const [theme, setTheme] = useTheme();
   return (
     <header className="no-print sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-white/5 bg-[#070b19]/80 px-4 backdrop-blur-xl sm:px-6">
       <button className="rounded-lg p-2 text-slate-300 hover:bg-white/5 lg:hidden" onClick={onMenu} aria-label="Open menu" data-testid="mobile-menu-btn"><Menu className="h-5 w-5" /></button>
@@ -149,6 +151,10 @@ function TopBar({ onMenu }) {
           <Navigation className="h-3.5 w-3.5" />{gps.active ? "GPS on · tap to stop" : "Start GPS"}
         </button>
       )}
+      <button onClick={() => setTheme(theme === "light" ? "dark" : "light")} className="rounded-full p-2 text-slate-300 hover:bg-white/5"
+        aria-label={theme === "light" ? "Switch to dark mode" : "Switch to light mode"} title={theme === "light" ? "Dark mode" : "Light mode"} data-testid="theme-toggle-btn">
+        {theme === "light" ? <Moon className="h-5 w-5" /> : <Sun className="h-5 w-5" />}
+      </button>
       <NotificationBell />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
