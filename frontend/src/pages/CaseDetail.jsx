@@ -24,7 +24,7 @@ const CONF_STYLE = { high: "text-emerald-300 border-emerald-500/40", medium: "te
 
 function RiskPanel({ a, c, onRerun, rerunning }) {
   if (!a) return <GlassCard title="AI Risk Assessment" icon={BrainCircuit}><EmptyState title="Not assessed yet" action={<Button size="sm" onClick={onRerun}>Run analysis</Button>} /></GlassCard>;
-  const statusTag = { ai: ["LLM + deterministic", "text-emerald-300 border-emerald-500/40"], fallback: ["Deterministic fallback", "text-amber-300 border-amber-500/40"], no_data: ["Deterministic (no interactions yet)", "text-slate-300 border-slate-500/40"] }[a.ai_status] || ["Deterministic", "text-slate-300 border-slate-600"];
+  const statusTag = { ai: ["LLM + deterministic", "text-emerald-300 border-emerald-500/40"], fallback: ["Deterministic fallback", "text-amber-300 border-amber-500/40"], no_data: ["Deterministic (no notes yet)", "text-slate-300 border-slate-500/40"] }[a.ai_status] || ["Deterministic", "text-slate-300 border-slate-600"];
   return (
     <GlassCard title="AI Risk Assessment" icon={BrainCircuit} testId="risk-panel"
       action={<Button size="sm" variant="outline" onClick={onRerun} disabled={rerunning} data-testid="rerun-analysis-btn">{rerunning ? <Spinner className="mr-1.5" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}Re-run</Button>}>

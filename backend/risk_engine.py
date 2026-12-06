@@ -50,7 +50,7 @@ async def get_config() -> dict:
         return DEFAULT_CONFIG
     cfg = doc["value"]
     out = {**DEFAULT_CONFIG, **cfg, "llm": {**DEFAULT_CONFIG["llm"], **cfg.get("llm", {})}}
-    # A config saved for an older model version keeps its thresholds and AI settings but uses the new factors.
+    # A config saved for an older model version keeps its AI settings; weights and thresholds move to the new model's defaults.
     if set(cfg.get("weights", {})) != set(DEFAULT_CONFIG["weights"]):
         out["weights"] = DEFAULT_CONFIG["weights"]
         out["thresholds"] = DEFAULT_CONFIG["thresholds"]

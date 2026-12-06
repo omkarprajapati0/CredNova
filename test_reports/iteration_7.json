@@ -1,0 +1,39 @@
+{
+  "summary": "Iteration 7: login fixes + risk model riq-det-2.0 + risk settings. Backend: new pytest file tests/test_risk_model_v2.py, 12/12 passed (6 engine unit tests incl. recency weighting P,P,P,M,M,M > M,M,M,P,P,P, DPD buckets, calls->contactability, broken promise->reliability, v1 config upgrade via get_config with a fake db; 6 API tests: /me, assessment has 8 factor_details with label/value/weight/points/reason + confidence/evidence/limitations, 3 not_answered calls -> contactability points 5->10 with reason 'reached on 0 of the last 3 calls', promise broken -> reliability points up and '1 broken', recovered cases score 0/low 'Dues are fully recovered', settings PUT 422 for sum!=100 and recency_decay 1.5, valid save persisted, restored defaults). UI (Playwright, desktop): amit.verma via default Manager tab -> /agent with info toast, no portal-mismatch-card; amit.mehta via Field Agent tab -> /manager with toast; reload stays on /agent; deep link /cases works; /sign-in while signed in -> /agent; /api/me 500 (route interception) shows profile-error-card on both Gate (/cases) and Home (/), retry after unroute -> /manager, sign out from card -> /sign-in; TEST pending Clerk user sees pending-approval-card on / and /manager (user deleted afterwards). Case detail (neha.admin, TEST case): risk-confidence-tag shows, all 8 factor-reason-{key} present; logging 3 'Not answered' calls via Record Call dialog + Re-run -> reachability +5 -> +10 with expected reason, score 61 -> 66. Settings: card 'AI risk engine (model riq-det-2.0)', explainer, 8 weight inputs, 4 norm inputs; sum 105 disables save and shows 'must be 100'; recency_decay 1.5 -> toast 'Recency decay must be between 0 and 1'; valid save -> 'Saved – all open cases are being re-scored' and persisted; Load defaults + save restored defaults (verified in DB). 503 on Clerk failure verified by code review only.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "risk_engine.get_config", "issue": "Comment says an old v1 config 'keeps its thresholds' but the code resets thresholds to defaults whenever weight keys differ. Either fix the comment or keep cfg thresholds."},
+      {"endpoint": "PATCH /api/promises/{id} (status=broken)", "issue": "mark_broken emails every manager (email=True), including the real accounts prabhuganesha06@gmail.com and it24.omkar.prajapati@kccemsr.edu.in. Every test or demo broken-promise therefore sends real email. During this run one TEST broken promise sent 2 real emails ('Broken promise on C-...'). The test is now opt-in (RUN_EMAIL_SIDE_EFFECTS=1)."},
+      {"endpoint": "PUT /api/settings/risk", "issue": "It does not re-score; only the frontend calls /settings/risk/rescore afterwards. Accepted, but API-only saves leave scores stale. Also engine clamps recency_decay to >=0.05 while the API accepts any >0, so a saved 0.01 is silently used as 0.05."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "CaseDetail AI risk card status tag", "issue": "After 3 logged calls (no notes) the tag still reads 'Deterministic (no interactions yet)', because ai_status 'no_data' is based on notes only. This is misleading. Suggested label: 'Deterministic (no notes yet)'.", "selector": "AI Risk Assessment card tag", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Settings > AI risk engine", "issues": ["Weight/calibration input labels are raw keys ('Dpd', 'Contactability', 'Exposure', 'Recency Decay') while the explainer and case page use 'Days past due', 'Reachability', 'Amount at stake'. Use FACTOR_LABELS for consistency."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_risk_model_v2.py", "/app/backend/tests/risk_ui_setup.py", "/app/test_reports/pytest/risk_v2.xml"],
+  "action_items": [
+    "Decide whether broken-promise emails should go to all managers (incl. real accounts) in preview; consider skipping email for TEST/demo cases",
+    "Fix get_config comment/behaviour about thresholds on v1 upgrade",
+    "Rename 'no interactions yet' AI status label or base it on calls+notes",
+    "Use human factor labels on Settings weight inputs"
+  ],
+  "critical_code_review_comments": [
+    "App.js Home calls toast.info and sessionStorage.removeItem during render (side effects in render). It works because of toast id and removal, but should move to useEffect.",
+    "core._ADMIN_CHECKED grows without bound (one entry per pending uid). Minor memory concern.",
+    "core.current_member: Clerk failure -> 503 correctly raised before any DB write (code review). MeProvider retry:3 with backoff, so the error card appears after about 10s.",
+    "risk_engine is pure, well explained and deterministic; weights sum 100; settled cases zeroed; confidence logic sound."
+  ],
+  "updated_files": ["/app/backend/tests/test_risk_model_v2.py", "/app/backend/tests/risk_ui_setup.py"],
+  "success_rate": {"backend": "100% (12/12; broken-promise test now opt-in)", "frontend": "100% of requested flows"},
+  "seed_data_creation": "Created and deleted: 2 TEST cases (TEST Riskcase, TEST Riskui) via API, plus their notifications; 1 TEST Clerk user test.pending.it7+clerk_test@example.com (deleted from Clerk + DB, its signup notifications removed). Risk config was temporarily changed and then restored to defaults, which triggered 2 re-scores of open cases (same defaults as before). Side effect: 2 broken-promise emails were sent to real manager inboxes.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_risk_model_v2.py -n 0 (set RUN_EMAIL_SIDE_EFFECTS=1 to include the broken-promise test, which emails real managers). UI helper: python tests/risk_ui_setup.py setup|calls <id> N|clean <id>. Case customer_name must match [A-Za-z .'-] (no underscores), so use 'TEST Xxx'. Clerk sign-in asks for device code 424242. Profile error: route '**/api/me' -> 500, card shows in about 10s."
+}

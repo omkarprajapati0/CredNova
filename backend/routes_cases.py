@@ -697,8 +697,8 @@ async def put_risk(body: RiskConfigIn, member: dict = Depends(require_l2)):
         raise HTTPException(422, "Thresholds must satisfy 0 < low_max < medium_max < 100")
     if set(body.normalisation) != set(DEFAULT_CONFIG["normalisation"]) or min(body.normalisation.values()) <= 0:
         raise HTTPException(422, "Normalisation caps must be positive")
-    if "recency_decay" in body.normalisation and body.normalisation["recency_decay"] > 1:
-        raise HTTPException(422, "Recency decay must be between 0 and 1")
+    if "recency_decay" in body.normalisation and not 0.05 <= body.normalisation["recency_decay"] <= 1:
+        raise HTTPException(422, "Recency decay must be between 0.05 and 1")
     llm = {k: body.llm.get(k, DEFAULT_CONFIG["llm"][k]) for k in DEFAULT_CONFIG["llm"]}
     if llm["provider"] not in ("anthropic", "openai", "gemini") or len(str(llm["prompt_template"])) > 3000:
         raise HTTPException(422, "Invalid AI provider or prompt too long")

@@ -14,6 +14,12 @@ import { useMe } from "@/context/AppContext";
 import { fmtDate, label } from "@/lib/format";
 import { getTheme, useTheme } from "@/lib/theme";
 
+const RISK_LABELS = {
+  dpd: "Days past due", recent_misses: "Recent missed EMIs", payment_history: "Payment track record", promise_reliability: "Promise reliability",
+  contactability: "Reachability", willingness: "Willingness to engage", repayment_progress: "Repayment progress", exposure: "Amount at stake",
+  dpd_full: "Dpd full (days)", amount_cap: "Amount cap (₹)", recent_window: "Recent window (EMIs)", recency_decay: "Recency decay (0.05–1)",
+};
+
 function Profile() {
   const api = useApi();
   const { me, refetch, isAgent } = useMe();
@@ -101,9 +107,9 @@ function RiskConfig() {
       </div>
       <fieldset disabled={!isL2} className="space-y-4">
         <div><p className="label-xs mb-2">Weights (sum {sum}{sum !== 100 && " – must be 100"})</p>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{Object.keys(cfg.weights).map((k) => <Field key={k} label={label(k)}><Input type="number" value={cfg.weights[k]} onChange={num("weights", k)} className="h-9 border-slate-700 bg-[#0b1024]" data-testid={`weight-${k}`} /></Field>)}</div></div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{Object.keys(cfg.weights).map((k) => <Field key={k} label={RISK_LABELS[k] || label(k)}><Input type="number" value={cfg.weights[k]} onChange={num("weights", k)} className="h-9 border-slate-700 bg-[#0b1024]" data-testid={`weight-${k}`} /></Field>)}</div></div>
         <div><p className="label-xs mb-2">Calibration</p>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{Object.keys(cfg.normalisation).map((k) => <Field key={k} label={label(k)}><Input type="number" value={cfg.normalisation[k]} onChange={num("normalisation", k)} className="h-9 border-slate-700 bg-[#0b1024]" data-testid={`norm-${k}`} /></Field>)}</div></div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{Object.keys(cfg.normalisation).map((k) => <Field key={k} label={RISK_LABELS[k] || label(k)}><Input type="number" value={cfg.normalisation[k]} onChange={num("normalisation", k)} className="h-9 border-slate-700 bg-[#0b1024]" data-testid={`norm-${k}`} /></Field>)}</div></div>
         <div><p className="label-xs mb-2">Risk thresholds</p>
           <div className="grid grid-cols-2 gap-3"><Field label="Low risk up to"><Input type="number" value={cfg.thresholds.low_max} onChange={num("thresholds", "low_max")} className="h-9 border-slate-700 bg-[#0b1024]" data-testid="threshold-low" /></Field>
             <Field label="Medium risk up to (above = High)"><Input type="number" value={cfg.thresholds.medium_max} onChange={num("thresholds", "medium_max")} className="h-9 border-slate-700 bg-[#0b1024]" data-testid="threshold-medium" /></Field></div></div>
