@@ -27,8 +27,8 @@ MANAGER_ROLES = ("manager_l2", "manager_l1")
 ENV = "live" if os.environ.get("CLERK_PUBLISHABLE_KEY", "").startswith("pk_live_") else "preview"
 IN_ENV = {"env": {"$in": [ENV, None]}}
 
-# Approximate PIN code centroids (Mumbai metropolitan region + Pune) for the field map.
-PIN_GEO = {
+# Hand-checked PIN code centroids (Mumbai metropolitan region + Pune); used for sample data and override the India dataset.
+LOCAL_PIN_GEO = {
     "400001": ("Fort, Mumbai", 18.9345, 72.8355), "400050": ("Bandra West, Mumbai", 19.0596, 72.8295),
     "400053": ("Andheri West, Mumbai", 19.1364, 72.8296), "400069": ("Andheri East, Mumbai", 19.1155, 72.8722),
     "400076": ("Powai, Mumbai", 19.1176, 72.9060), "400080": ("Mulund West, Mumbai", 19.1726, 72.9425),
@@ -40,6 +40,21 @@ PIN_GEO = {
     "410210": ("Kharghar, Navi Mumbai", 19.0473, 73.0699), "400614": ("CBD Belapur, Navi Mumbai", 19.0230, 73.0400),
     "411001": ("Pune Camp, Pune", 18.5167, 73.8786), "411038": ("Kothrud, Pune", 18.5074, 73.8077),
 }
+
+
+def _load_india_pins() -> dict:
+    """All-India PIN code area centres (GeoNames postal codes, CC BY 4.0): {pin: [label, lat, lng]}."""
+    import json
+    from pathlib import Path
+    path = Path(__file__).parent / "data" / "in_pin_geo.json"
+    try:
+        return {k: tuple(v) for k, v in json.loads(path.read_text(encoding="utf-8")).items()}
+    except (OSError, ValueError):
+        logger.warning("India PIN dataset missing; only local PIN codes are mapped")
+        return {}
+
+
+PIN_GEO = {**_load_india_pins(), **LOCAL_PIN_GEO}
 
 
 def now() -> datetime:

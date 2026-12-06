@@ -2,7 +2,7 @@
 import random
 from datetime import datetime, timedelta, timezone
 
-from core import db, new_id, now, PIN_GEO
+from core import db, new_id, now, LOCAL_PIN_GEO as PIN_GEO
 from case_service import create_case
 from ai_service import analyse_case
 

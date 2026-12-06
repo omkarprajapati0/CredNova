@@ -90,12 +90,13 @@ export default function AgentDashboard() {
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 font-semibold text-emerald-300"><span className="pulse-dot h-2 w-2 rounded-full bg-emerald-400" />Online</span>
-          <button onClick={gps.active ? gps.stop : gps.start} data-testid="dashboard-gps-btn" className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 font-semibold ${gps.active ? "border-sky-500/40 bg-sky-500/10 text-sky-300" : "border-slate-600 text-slate-300"}`}>
-            <Navigation className="h-3.5 w-3.5" />{gps.active ? `GPS active ±${Math.round(gps.pos?.accuracy || 0)}m · stop` : "GPS off · start sharing"}
+          <button onClick={() => (gps.active ? gps.stop() : gps.start())} data-testid="dashboard-gps-btn" className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 font-semibold ${gps.active ? "border-sky-500/40 bg-sky-500/10 text-sky-300" : "border-slate-600 text-slate-300"}`}>
+            <Navigation className="h-3.5 w-3.5" />{gps.active ? `On duty · live ±${Math.round(gps.pos?.accuracy || 0)}m · go off duty` : "Off duty · go on duty"}
           </button>
           {d.agent?.city && <span className="flex items-center gap-1 text-slate-400"><MapPin className="h-3.5 w-3.5" />{d.agent.city}</span>}
         </div>
       </div>
+      {gps.active && <p className="text-[11px] text-slate-400" data-testid="duty-sharing-note">While you're on duty, your managers see your live location so nearby cases can be assigned to you.{gps.lastSent ? ` Last shared ${gps.lastSent.toLocaleTimeString()}.` : ""} Going off duty stops sharing and clears it.</p>}
       {gps.error && <ErrorState message={`${gps.error}. You can still work; GPS check-in will be unavailable until permission is granted.`} />}
       {!d.agent && <ErrorState message="Your account is not linked to an agent profile yet. Ask a manager to set you up as an agent." />}
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">

@@ -16,7 +16,7 @@ from starlette.middleware.cors import CORSMiddleware  # noqa: E402
 from pymongo import ASCENDING, DESCENDING, IndexModel  # noqa: E402
 
 from clerk_auth import clerk_router  # noqa: E402
-from core import db, client, require_l2, audit, RETIRED_ROLES  # noqa: E402
+from core import db, client, require_l2, audit, RETIRED_ROLES, PIN_GEO  # noqa: E402
 import routes_cases  # noqa: E402
 import routes_ops  # noqa: E402
 import analytics  # noqa: E402
@@ -92,11 +92,20 @@ app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.envi
                    allow_methods=["*"], allow_headers=["*"])
 
 
+async def backfill_case_geo():
+    """Cases created before the all-India PIN dataset get their PIN area centre."""
+    async for c in db.recovery_cases.find({"lat": None}, {"_id": 0, "id": 1, "pin_code": 1}):
+        geo = PIN_GEO.get(c.get("pin_code") or "")
+        if geo:
+            await db.recovery_cases.update_one({"id": c["id"]}, {"$set": {"city": geo[0], "lat": geo[1], "lng": geo[2]}})
+
+
 @app.on_event("startup")
 async def startup():
     for old, new in RETIRED_ROLES.items():
         await db.users.update_many({"role": old}, {"$set": {"role": new}})
     await ensure_indexes()
+    await backfill_case_geo()
     app.state.seed_task = asyncio.create_task(seed_demo())
 
 

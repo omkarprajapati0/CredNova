@@ -8,12 +8,13 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Backgro
 from pydantic import BaseModel, Field, EmailStr, field_validator
 
 from core import (db, new_id, now_iso, ROLES, ROLE_LABELS, RANK, IN_ENV, effective_role, current_member, require_manager,
-                  require_l2, require_staff, get_case_for, case_scope, audit, add_activity, is_manager, PIN_GEO, notify)
+                  require_l2, require_staff, require_role, get_case_for, case_scope, audit, add_activity, is_manager, PIN_GEO, notify)
 from pymongo import ReturnDocument
-from case_service import create_case, assign_case, agent_workload, score_agent
+from case_service import create_case, assign_case, agent_workload
 from ai_service import analyse_case
 from risk_engine import get_config, DEFAULT_CONFIG
 from analytics import agent_stats
+from location_service import rank_agents, rank_option, sort_key, plan_auto, public_position
 
 router = APIRouter(prefix="/api")
 
@@ -166,7 +167,7 @@ async def approve_agent(user_id: str, body: ApproveIn, manager: dict = Depends(r
 async def list_agents(member: dict = Depends(require_manager)):
     agents = await db.agents.find({}, {"_id": 0}).sort("name", 1).to_list(500)
     stats = await agent_stats()
-    return [{**a, **stats.get(a["id"], {})} for a in agents]
+    return [{**a, **stats.get(a["id"], {}), **public_position(a)} for a in agents]
 
 
 @router.put("/agents/{agent_id}")
@@ -180,6 +181,36 @@ async def update_agent(agent_id: str, body: AgentIn, member: dict = Depends(requ
 
 class AvailabilityIn(BaseModel):
     available: bool
+
+
+class DutyIn(BaseModel):
+    on_duty: bool
+
+
+@router.post("/agents/me/duty")
+async def my_duty(body: DutyIn, member: dict = Depends(require_role("agent"))):
+    """Going on duty starts live-location sharing; going off duty stops it and clears the stored position."""
+    upd = {"$set": {"on_duty": True, "duty_since": now_iso()}} if body.on_duty else {"$set": {"on_duty": False}, "$unset": {"location": "", "duty_since": ""}}
+    res = await db.agents.update_one({"user_id": member["user_id"]}, upd)
+    if not res.matched_count:
+        raise HTTPException(404, "No agent profile linked to your account")
+    await audit(member, "agent.duty_on" if body.on_duty else "agent.duty_off", "agent", member["user_id"])
+    return {"on_duty": body.on_duty}
+
+
+class LocationIn(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lng: float = Field(ge=-180, le=180)
+    accuracy: float = Field(default=0, ge=0, le=100000)
+
+
+@router.post("/agents/me/location")
+async def my_location(body: LocationIn, member: dict = Depends(require_role("agent"))):
+    loc = {"lat": round(body.lat, 5), "lng": round(body.lng, 5), "accuracy": round(body.accuracy), "at": now_iso()}
+    res = await db.agents.update_one({"user_id": member["user_id"], "on_duty": True}, {"$set": {"location": loc}})
+    if not res.matched_count:
+        raise HTTPException(409, "Go on duty to share your location")
+    return {"ok": True, "at": loc["at"]}
 
 
 @router.post("/agents/me/availability")
@@ -489,31 +520,95 @@ async def assessments(case_id: str, member: dict = Depends(require_staff)):
 # ---------- allocation ----------
 
 
+async def _allocation_pool():
+    agents = await db.agents.find({"available": True}, {"_id": 0}).to_list(500)
+    load = {a["id"]: await agent_workload(a["id"]) for a in agents}
+    return agents, load
+
+
 @router.get("/allocation/recommendations")
 async def recommendations(member: dict = Depends(require_manager), case_ids: str = "", limit: int = Query(20, le=100)):
+    """Nearest available agent first (live location while on duty, else coverage area), then PIN coverage and workload."""
     f = {"id": {"$in": case_ids.split(",")}} if case_ids else {"assigned_agent_id": None, "status": {"$nin": ["recovered", "closed"]}}
     cases = await db.recovery_cases.find(f, {"_id": 0}).sort("priority", -1).limit(limit).to_list(limit)
-    agents = await db.agents.find({"available": True}, {"_id": 0}).to_list(500)
-    stats = await agent_stats()
+    agents, load = await _allocation_pool()
+    return [{"case": c, "options": rank_agents(c, agents, load)[:3]} for c in cases]
+
+
+@router.get("/allocation/case-options/{case_id}")
+async def case_options(case_id: str, member: dict = Depends(require_manager)):
+    """Every agent for one case, nearest first, for the manual assign picker (full/unavailable agents flagged, not hidden)."""
+    case = await get_case_for(member, case_id)
+    agents = await db.agents.find({}, {"_id": 0}).to_list(500)
     load = {a["id"]: await agent_workload(a["id"]) for a in agents}
+    eligible = {o["agent_id"]: o for o in rank_agents(case, agents, load)}
     out = []
-    for c in cases:
-        options = []
-        for a in agents:
-            if load[a["id"]] >= a.get("capacity", 25) or a["id"] == c.get("assigned_agent_id"):
-                continue
-            s, reasons = score_agent(a, c, load[a["id"]], stats.get(a["id"], {}).get("collection_rate", 0) / 100)
-            options.append({"agent_id": a["id"], "agent_name": a["name"], "score": s, "reasons": reasons, "workload": load[a["id"]], "capacity": a.get("capacity", 25)})
-        options.sort(key=lambda o: o["score"], reverse=True)
-        out.append({"case": c, "options": options[:3]})
-    return out
+    for a in agents:
+        if a["id"] == case.get("assigned_agent_id"):
+            continue
+        o = eligible.get(a["id"]) or rank_option(a, case, load[a["id"]])
+        o["blocked"] = None if a["id"] in eligible else ("unavailable" if not a.get("available", True) else "full")
+        out.append(o)
+    out.sort(key=lambda o: (o["blocked"] is not None, *sort_key(o)))
+    return {"case": case, "options": out}
+
+
+class AutoPreviewIn(BaseModel):
+    case_ids: list[str] = Field(default=[], max_length=500)
+    limit: int = Field(default=100, ge=1, le=500)
+
+
+@router.post("/allocation/auto/preview")
+async def auto_preview(body: AutoPreviewIn, member: dict = Depends(require_manager)):
+    f = {"assigned_agent_id": None, "status": {"$nin": ["recovered", "closed"]}}
+    if body.case_ids:
+        f["id"] = {"$in": body.case_ids}
+    cases = await db.recovery_cases.find(f, {"_id": 0}).sort("priority", -1).limit(body.limit).to_list(body.limit)
+    agents, load = await _allocation_pool()
+    items, unplaced = plan_auto(cases, agents, load)
+    live = sum(1 for a in agents if (public_position(a)["position"] or {}).get("basis") == "live")
+    return {"items": items, "unplaced": unplaced, "agents_available": len(agents), "agents_live": live,
+            "agents": [{"id": a["id"], "name": a["name"], "workload": load[a["id"]], "capacity": a.get("capacity", 25), **public_position(a)} for a in agents]}
+
+
+class AutoItem(BaseModel):
+    case_id: str
+    agent_id: str
+
+
+class AutoApplyIn(BaseModel):
+    items: list[AutoItem] = Field(min_length=1, max_length=500)
+
+
+@router.post("/allocation/auto/apply")
+async def auto_apply(body: AutoApplyIn, member: dict = Depends(require_manager)):
+    """Applies a reviewed plan. Each item is re-checked: case still unassigned, agent available with free capacity."""
+    assigned, skipped = [], []
+    agents = {a["id"]: a for a in await db.agents.find({"id": {"$in": list({i.agent_id for i in body.items})}}, {"_id": 0}).to_list(500)}
+    for it in body.items:
+        case = await db.recovery_cases.find_one({"id": it.case_id}, {"_id": 0})
+        agent = agents.get(it.agent_id)
+        if not case or not agent:
+            skipped.append({"case_id": it.case_id, "reason": "Case or agent not found"}); continue
+        if case.get("assigned_agent_id") or case["status"] in ("recovered", "closed"):
+            skipped.append({"case_id": it.case_id, "case_number": case["case_number"], "reason": "Already assigned or closed"}); continue
+        load = await agent_workload(agent["id"])
+        if not agent.get("available", True) or load >= agent.get("capacity", 25):
+            skipped.append({"case_id": it.case_id, "case_number": case["case_number"], "reason": f"{agent['name']} is unavailable or full"}); continue
+        o = rank_option(agent, case, load)
+        why = "Auto-allocated by location: " + (f"{o['distance_km']} km away ({'live location' if o['basis'] == 'live' else 'coverage area'})"
+                                                if o["distance_km"] is not None else "nearest match unavailable, PIN/workload used")
+        rec = await assign_case(case, agent, member, why, "auto_location")
+        assigned.append({"case_id": case["id"], "case_number": case["case_number"], "agent_name": agent["name"], "assignment_id": rec["id"]})
+    await audit(member, "allocation.auto_apply", "allocation", "", {"assigned": len(assigned), "skipped": len(skipped)})
+    return {"assigned": assigned, "skipped": skipped}
 
 
 class AssignIn(BaseModel):
     case_id: str
     agent_id: str
     reason: str = Field(default="", max_length=300)
-    source: str = Field(default="manual", pattern="^(manual|recommended)$")
+    source: str = Field(default="manual", pattern="^(manual|recommended|nearest)$")
 
 
 @router.post("/allocation/assign")

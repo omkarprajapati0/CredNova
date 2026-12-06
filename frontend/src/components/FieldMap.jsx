@@ -12,7 +12,8 @@ const Fit = ({ points }) => {
   return null;
 };
 
-// points: [{lat,lng,kind:'case'|'me'|'visit', risk, title, subtitle, link}]
+// points: [{lat,lng,kind:'case'|'me'|'visit'|'agent'|'agent-area', risk, title, subtitle, link}]
+const KIND_COLOR = { me: "#38bdf8", visit: "#a78bfa", agent: "#22c55e", "agent-area": "#94a3b8" };
 export default function FieldMap({ points = [], height = 300 }) {
   const valid = points.filter((p) => p.lat != null && p.lng != null);
   return (
@@ -24,9 +25,9 @@ export default function FieldMap({ points = [], height = 300 }) {
         />
         <Fit points={valid} />
         {valid.map((p, i) => (
-          <CircleMarker key={i} center={[p.lat, p.lng]} radius={p.kind === "me" ? 9 : p.radius || 8}
-            pathOptions={{ color: p.kind === "me" ? "#38bdf8" : p.kind === "visit" ? "#a78bfa" : RISK_COLORS[p.risk] || "#8b5cf6",
-              fillOpacity: 0.75, weight: p.kind === "me" ? 3 : 2 }}>
+          <CircleMarker key={i} center={[p.lat, p.lng]} radius={p.kind === "me" || p.kind === "agent" ? 10 : p.radius || 8}
+            pathOptions={{ color: KIND_COLOR[p.kind] || RISK_COLORS[p.risk] || "#8b5cf6", dashArray: p.kind === "agent-area" ? "4 4" : undefined,
+              fillOpacity: p.kind === "agent-area" ? 0.25 : 0.75, weight: p.kind === "me" || p.kind === "agent" ? 3 : 2 }}>
             <Popup>
               <div className="text-xs">
                 <div className="font-semibold">{p.title}</div>

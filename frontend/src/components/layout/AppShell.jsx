@@ -79,7 +79,7 @@ function SideNav({ collapsed, onNavigate }) {
           <div className="glass p-3 text-xs" data-testid="sidebar-status-card">
             <div className="flex items-center gap-2 font-semibold text-emerald-300"><span className="pulse-dot h-2 w-2 rounded-full bg-emerald-400" />Online</div>
             {me?.role === "agent" && (
-              <div className="mt-1 flex items-center gap-1.5 text-slate-400"><Navigation className="h-3 w-3" />GPS {gps.active ? "active" : "off"}</div>
+              <div className="mt-1 flex items-center gap-1.5 text-slate-400"><Navigation className="h-3 w-3" />{gps.active ? "On duty · sharing location" : "Off duty · location off"}</div>
             )}
             <div className="mt-1 text-slate-400">{me?.role_label}</div>
           </div>
@@ -146,9 +146,9 @@ function TopBar({ onMenu }) {
       {!online && <span className="flex items-center gap-1 rounded-full bg-red-500/15 px-2.5 py-1 text-xs text-red-300" data-testid="offline-indicator"><WifiOff className="h-3.5 w-3.5" />Offline</span>}
       {pending > 0 && <span className="flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 text-xs text-amber-300" data-testid="queue-indicator"><CloudUpload className="h-3.5 w-3.5" />{pending} queued</span>}
       {isAgent && (
-        <button onClick={gps.active ? gps.stop : gps.start} data-testid="gps-toggle-btn"
+        <button onClick={() => (gps.active ? gps.stop() : gps.start())} data-testid="gps-toggle-btn" title={gps.active ? "Managers see your live location for nearby case allocation. Tap to go off duty." : "Go on duty to share your live location for nearby case allocation"}
           className={`hidden items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors sm:flex ${gps.active ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300" : "border-slate-600 text-slate-300 hover:border-sky-500/50"}`}>
-          <Navigation className="h-3.5 w-3.5" />{gps.active ? "GPS on · tap to stop" : "Start GPS"}
+          <Navigation className="h-3.5 w-3.5" />{gps.active ? "On duty · tap to stop" : "Go on duty"}
         </button>
       )}
       <button onClick={() => setTheme(theme === "light" ? "dark" : "light")} className="rounded-full p-2 text-slate-300 hover:bg-white/5"
