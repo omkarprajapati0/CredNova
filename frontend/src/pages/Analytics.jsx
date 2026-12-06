@@ -37,7 +37,7 @@ export default function Analytics() {
             <GlassCard title="Agent performance (recovered in period)" icon={Users} testId="an-agents"><Bars data={d.agents} x="name" money bars={[{ key: "recovered", name: "Recovered", color: "#10b981" }, { key: "outstanding", name: "Outstanding", color: "#3b82f6" }]} /></GlassCard>
           </div>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-            <GlassCard title="Digital vs field" icon={Smartphone} testId="an-channels"><Donut data={d.channels.map((c) => ({ name: c.name, value: c.amount }))} centerValue={inrShort(d.channels.reduce((s, c) => s + c.amount, 0))} centerLabel="recovered" height={150} /></GlassCard>
+            <GlassCard title="Digital vs field" icon={Smartphone} testId="an-channels"><Donut data={d.channels.map((c) => ({ name: c.name, value: c.amount }))} centerValue={inrShort(d.channels.reduce((s, c) => s + c.amount, 0))} centerLabel="recovered" height={150} format={inrShort} /></GlassCard>
             <GlassCard title="Payment success rate" icon={CircleCheckBig} testId="an-payment-rate">
               <div className="tnum text-4xl font-bold text-white">{d.payment_success_rate === null ? "—" : `${d.payment_success_rate}%`}</div>
               <p className="mt-2 text-xs text-slate-400">{d.payments_summary.successful} successful · {d.payments_summary.failed} failed · {d.payments_summary.pending} pending · {d.payments_summary.refunded} refunded</p>

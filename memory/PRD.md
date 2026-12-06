@@ -34,7 +34,9 @@ Manager L2 (admin), Manager L1, Field Agent (mobile), Customer (public sandbox p
 - 2026-12-06: Risk model riq-det-2.0: 8 explained factors (RBI DPD buckets, recency-weighted misses, track record, smoothed promise reliability, reachability, willingness, repayment progress, log exposure), confidence level + per-factor reasons, recovered cases score 0, auto re-score on model upgrade.
 - 2026-12-06: Security hardening: Clerk JWT (RS256/JWKS) + authorized-party (azp vs Origin/Referer) check, CSRF guard for cookie-auth writes, CORS without credentials; session tracking (db.user_sessions) + manager session controls (/api/security/sessions, revoke, revoke-all; L1 agents only) + "Where you're signed in" for everyone, revoked sessions blocked server-side; rate limits (per-user/per-IP sliding windows, global 600/min/IP, trusted-proxy XFF hops=2 via TRUSTED_PROXY_HOPS), 5 MB body cap; PII masking on all lists/dashboards (detail full + audit case.pii_view); CSV upload checks (name/type/binary/formula/ID/history) and export formula-injection guard; re-score after promise + payment.
 
+- 2026-12-06: Layout fixes: Donut ring no longer squeezed (shrink-0, wrap, money format in legend); width-aware bar axis labels (angle when tight) + legend order; KPI sparkline no longer overlaps captions; Clerk OTP boxes visible; History rows wrap cleanly. Verified iterations 9-10.
+
 ## Backlog
-- P0: (done) ADMIN_EMAIL set to it24.omkar.prajapati@kccemsr.edu.in – Level 2 manager
+- P0: (done) Shared demo logins (password CredNova@2026): admin+clerk_test@example.com (L2, ADMIN_EMAIL), manager+clerk_test@example.com (L1), agent+clerk_test@example.com (agent). it24.omkar.prajapati access removed (pending+declined).
 - P1: scheduled sweep for broken promises (cron); retry queue on 5xx; manager portfolio scoping; block assigning to agents without login; session revocation check; sample-data purge safety for shared customers
 - P2: real gateway (Razorpay), SMS, websockets realtime, street-level geocoding, road travel time instead of straight-line km

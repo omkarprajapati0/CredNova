@@ -17,6 +17,11 @@ const appearance = {
     fontFamily: "Plus Jakarta Sans, sans-serif",
     borderRadius: "10px",
   },
+  elements: {
+    // Make every verification-code box visible (inactive boxes were invisible against the card)
+    otpCodeFieldInputs: { gap: "8px" },
+    otpCodeFieldInput: { border: "1px solid #64748b", backgroundColor: "#131b38", color: "#f1f5f9", boxShadow: "none" },
+  },
 };
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;

@@ -1,0 +1,32 @@
+{
+  "summary": "Frontend-only retest of the iteration_9 layout issues. (1) Bars x-axis: the ResizeObserver width logic works. Labels are horizontal when there is room (1920 and 768 for an-agents; 1920, 1280 and 768 for an-statuses). They angle -35deg with the chart growing 276/256px when per-tick space is under 78px (1280 an-agents/an-ageing; 390 all three bar charts). Measured rotated-label spacing has zero overlaps at 1920/1280/768/390, and the screenshots show readable labels. 768 an-statuses truncates to 'Partially Pa…' / 'Promise To P…' as designed. (2) Legend order is now Recovered, Outstanding, matching the bars. (3) KpiTile: on /manager in dark and light mode at 1920 and 390, the sparkline curve top (91/75px) sits below the caption bottom (65-81px). No overlap, and the sparkline stays inside the tile. /analytics and /agent tiles have no sparkline and look clean. (4) Clerk OTP: the cl-otpCodeFieldInput boxes are 40x36 with border rgb(100,116,139) and fill rgb(19,27,56), and are clearly visible at 390. Typing 424242 works for L2 and agent. (5) History at 390: the detail span is at least 207px wide (payments) and 218px (calls), with at most 2 lines and no overlap. (6) Regression sweep with layout_check.js: L2 on 10 pages and agent on 7 pages at 1280 and 390 are all clean (no hscroll, offscreen, tick overlap, text overlap or clipping). The Analytics donuts are 150x150 at 1280 and 390.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "KpiTile 'Outstanding Dues' (kpi-outstanding, /manager)", "issue": "There is still a visible filled rectangle under the green tile's sparkline. The series is nearly flat but not exactly equal, so `flat` is false and fillOpacity 0.15 fills from 0 up to the value, which fills almost the whole sparkline box. Seen in dark and light mode at 1920 and 390.", "selector": "[data-testid=kpi-outstanding] [data-testid=kpi-sparkline] .recharts-area-area", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Analytics Agent performance at 390 and 1280 (angled)", "issues": ["The longest rotated label ('GANESH PRABHU') ends about 0-3px above the legend row. Its bounding box touches the legend wrapper at 390, but there is no visible overlap. You could add about 8px more axis height or legend paddingTop."]},
+      {"screen": "Agent Payment History at 390", "issues": ["Rows no longer squeeze, but wrapping is still uneven: on C-10031 (₹75,000) the Successful badge drops to line 2, and the Receipt button sits inline on the right, while other rows put Receipt on its own line on the left. Cosmetic only."]},
+      {"screen": "Clerk client-trust", "issues": ["'Didn't receive a code? Resend' is still low contrast (not changed, minor)."]},
+      {"screen": "Unchanged from iteration_9 (not retested as fixes)", "issues": ["Allocation chip wrap at 390, Analytics filter stack at 390, Recovery Trend card empty space at 1920. All are still present, as E1 said."]}
+    ]
+  },
+  "test_report_links": ["/app/tests/ui/layout_check.js", "/app/tests/ui/bars_check.js", "/app/tests/ui/kpi_check.js"],
+  "action_items": [
+    "Optional: KpiTile flat check. Treat near-flat series as flat (e.g. (max-min)/max < 2%), or use baseValue='dataMin' / a YAxis domain of ['dataMin','dataMax'] so the area doesn't fill a rectangle.",
+    "Optional: add a few px of space between the angled x-axis labels and the legend in Bars (height 66 -> 74, or Legend wrapperStyle paddingTop).",
+    "Optional: make Payment History rows consistent at 390 (e.g. put the badge and Receipt in a fixed second line)."
+  ],
+  "critical_code_review_comments": [
+    "charts.jsx useWidth: the effect has [] deps and observes ref.current once. That is fine because the div always renders. perTick uses a fixed 70px axis allowance (YAxis width 60 plus margins), which is acceptable.",
+    "common.jsx KpiTile: the `flat` check uses strict equality, which misses near-constant series (see ui_bugs)."
+  ],
+  "updated_files": ["/app/tests/ui/layout_check.js (skips rotated tick labels, since the bbox test gives false positives)", "/app/tests/ui/bars_check.js (new)", "/app/tests/ui/kpi_check.js (new)"],
+  "success_rate": {"backend": "N/A (skipped)", "frontend": "100% of requested fixes verified; 1 low residual (near-flat sparkline fill)"},
+  "seed_data_creation": "None. No data was created or modified. The theme was toggled to light and back to dark.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Helpers: page.evaluate(open('/app/tests/ui/layout_check.js').read()) for the general sweep (now skips rotated ticks), bars_check.js for Bars charts (rotated-aware: perpendicular spacing = dx*sin35 must be >= 12px; its 'outside' field is unreliable because it picks the legend icon svg), and kpi_check.js for sparkline vs caption geometry. Login and case ids are the same as in iteration_9. Screenshot paths must be plain literal strings in their own statement (no expressions)."
+}

@@ -1,0 +1,38 @@
+{
+  "summary": "Frontend-only layout sweep. The customer case is fixed: on /analytics the 'Digital vs field' (an-channels) and 'Borrower sentiment' (an-sentiment) rings render at a full 150x150 at 1920, 1572, 1280, 1024, 768 and 390. The center value (₹12.4L / 32) sits inside the ring, does not overlap donut-legend, and is not truncated. Legend amounts are formatted (₹6.7L / ₹5.8L). The Risk donut on /analytics (200px) and the /manager dashboard (170px) are also fine at all tested widths. Clerk /sign-in/client-trust: all 6 OTP boxes render (40x36 at 1572, 32px wide at 390, no horizontal scroll), and typing 424242 continues to the dashboard for L2, L1 and agent. Ran an automated DOM sweep (horizontal overflow, elements past the viewport, leaf-text overlap, clipped text, recharts x-axis tick overlap): L2 on 10 pages (incl. a case detail) at 1920/1280/1024/768/390, L1 on 4 pages at 1920/1280/390, agent on 8 pages (incl. a case detail) at 1920/1280/768/390. No horizontal overflow and no off-screen or overlapping HTML text anywhere. Remaining issues: x-axis label overlap in the Bars chart at narrower widths, KPI tile sparklines drawn over caption text, and a few minor design points.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Bars x-axis (charts.jsx) - Analytics 'Agent performance'", "issue": "interval=0 plus a fixed 12-char cut still overlaps when the card is narrow. At 1280 (xl 2-col grid) 3/6 agent labels overlap. At 390, 5/6 overlap and the text is unreadable (e.g. 'Amit VerRohan Sharma'). 'Case status mix' at 390: 6/7 labels overlap.", "selector": "[data-testid=an-agents] .recharts-xAxis-tick-labels, [data-testid=an-statuses] .recharts-xAxis-tick-labels", "priority": "MEDIUM"},
+      {"component": "KpiTile sparkline (components/common.jsx)", "issue": "The sparkline is absolute bottom-0 right-0 h-12 w-2/3 and draws over the caption text. 'Outstanding Dues' has its line struck through it, and 'Total Recovered · ₹1.9L this period' (which wraps to 2 lines) sits under the sparkline. The green tile's flat series also shows a visible filled rectangle. Seen on /manager in both dark and light mode at 1920 and 390.", "selector": "[data-testid^=kpi] .absolute.bottom-0", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Clerk /sign-in/client-trust (1572 & 390)", "issues": ["The 6 OTP boxes exist but their contrast is very low: border #3b4670 on a #0b1024 fill inside a dark card, so they are barely visible in screenshots. Use a lighter border (e.g. #64748b) or a slightly lighter fill.", "The 'Didn't receive a code? Resend' text is also low contrast.", "The Clerk 'Development mode' footer has faint overlapping text under it (Clerk dev badge, dev-only)."]},
+      {"screen": "Analytics Agent performance (all widths)", "issues": ["The legend lists 'Outstanding, Recovered' but the bars draw Recovered (green) first. Minor inconsistency."]},
+      {"screen": "Analytics filters at 390", "issues": ["The 4 filter selects stack one per row at about 120px wide, leaving a lot of unused space. A 2-col grid or full-width selects would look better."]},
+      {"screen": "Manager dashboard 1920", "issues": ["The Recovery Trend card stretches to match the Agent Performance card's height, leaving about 120px of empty space under the chart."]},
+      {"screen": "Agent Payment History at 390", "issues": ["Row wrapping is inconsistent. For C-10031 the 'Successful' badge drops to the second line, and 'TXN-DEMO030 · 20 Nov, 18:55' is squeezed into a narrow column spanning 4 lines. Other rows keep the badge inline."]},
+      {"screen": "Case Allocation at 390", "issues": ["The recommendation chip 'GANESH PRABHU · 18.9 km · straight-line' wraps into 2 awkward columns. Minor."]}
+    ]
+  },
+  "test_report_links": ["/app/tests/ui/layout_check.js"],
+  "action_items": [
+    "Bars x-axis: make the labels fit the space. Options: a custom tick that truncates by (axis width / tick count / ~6.5px per char), or angle={-35} textAnchor='end' height={60} when the chart is narrow or has more than 5 categories. Verify at 1280 (an-agents) and 390 (an-agents, an-statuses).",
+    "KpiTile: stop the sparkline overlapping the caption. Options: add bottom padding (e.g. pb-10) when spark is present, limit the sparkline to h-8, or lower it behind the text with lower opacity. Check the flat-series rectangle on the green tile.",
+    "Optional: raise the contrast of otpCodeFieldInput (border/background) in ClerkAuthProvider appearance.",
+    "Optional: fix the minor design items above (legend order, filter layout at 390, Payment History row wrap)."
+  ],
+  "critical_code_review_comments": [
+    "charts.jsx Bars: a fixed 12-char truncation with interval=0 does not adapt to container width. Truncation should depend on the width available per tick.",
+    "charts.jsx Donut fix (shrink-0 ring, flex-wrap, format prop) is correct and solid at all widths tested.",
+    "common.jsx KpiTile: the absolutely positioned sparkline has no space reserved for it in the layout."
+  ],
+  "updated_files": ["/app/tests/ui/layout_check.js (new helper: DOM layout checker used by the Playwright sweep; no app code changed)"],
+  "success_rate": {"backend": "N/A (not requested)", "frontend": "90% - all requested donut/OTP fixes verified; bar tick overlap remains at 1280/390"},
+  "seed_data_creation": "None. No data created or modified.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Login: fill input[name=identifier], click button.cl-formButtonPrimary, fill input[name=password], click again. If the URL contains client-trust, click the first input and type 424242. Sweep helper: CHECK=open('/app/tests/ui/layout_check.js').read(); page.evaluate(CHECK). It returns hscroll/offscreen/tickOverlap/textOverlap/clipped. Recharts v3 renders tick labels in the separate group '.recharts-xAxis-tick-labels', not inside '.recharts-xAxis'. Example case ids: L2 /cases/0ab25a26-b1ca-4fda-9845-f52616d65387, agent /cases/6f276d83-d251-4cd6-be11-41acb9b34f3e. The screenshot tool rewrites the path arg, so keep paths simple literal strings (no f-string expressions).",
+  "rca of the issue": "Customer case (donut squeezed, ₹12.4L overlapping the legend at 1572): the Donut ring container now has shrink-0 with a fixed width/height, and the row uses flex-wrap. The legend now wraps below the ring instead of compressing it. Verified fixed at 1920/1572/1280/1024/768/390."
+}
