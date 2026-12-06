@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { AlertTriangle, Inbox, Loader2, ChevronLeft, ChevronRight } from "lucide-react";
-import { Area, AreaChart, ResponsiveContainer } from "recharts";
+import { Area, AreaChart, ResponsiveContainer, YAxis } from "recharts";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -55,7 +55,8 @@ export const KpiTile = ({ color = "violet", icon: Icon, value, caption, delta, s
         <div className="pointer-events-none absolute bottom-1 right-0 h-8 w-2/3 opacity-60" data-testid="kpi-sparkline">
           <ResponsiveContainer>
             <AreaChart data={spark.map((v, i) => ({ i, v }))}>
-              <Area type="monotone" dataKey="v" stroke={t.stroke} fill={t.stroke} fillOpacity={flat ? 0 : 0.15} strokeWidth={2} isAnimationActive={false} />
+              <YAxis hide domain={["dataMin", "dataMax"]} />
+              <Area type="monotone" dataKey="v" baseValue="dataMin" stroke={t.stroke} fill={t.stroke} fillOpacity={flat ? 0 : 0.15} strokeWidth={2} isAnimationActive={false} />
             </AreaChart>
           </ResponsiveContainer>
         </div>

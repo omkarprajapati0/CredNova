@@ -7,6 +7,7 @@
   res.offscreen = off.slice(0,6);
   const tickIssues = [];
   document.querySelectorAll('.recharts-xAxis-tick-labels').forEach((ax, i) => {
+    if (Array.from(ax.querySelectorAll('text')).some(x => (x.getAttribute('transform')||'').includes('rotate'))) return; // rotated labels: bbox test gives false positives, use bars_check.js
     const t = Array.from(ax.querySelectorAll('text')).map(x=>x.getBoundingClientRect()).filter(r=>r.width>0).sort((a,b)=>a.left-b.left);
     let n=0; for (let k=1;k<t.length;k++) if (t[k].left < t[k-1].right - 1) n++;
     if (n) { const card = ax.closest('[data-testid]:not([data-testid=bar-chart]):not([data-testid=trend-chart])'); tickIssues.push((card?card.dataset.testid:'chart'+i)+': '+n+'/'+t.length+' ticks overlap'); }

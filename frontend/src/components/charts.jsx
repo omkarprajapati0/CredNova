@@ -83,12 +83,12 @@ export const Bars = ({ data, x, bars, height = 240, money }) => {
   const maxChars = angled ? 14 : Math.max(6, Math.floor(perTick / 6.5));
   const short = (v) => { const s = String(label(v) ?? ""); return s.length > maxChars ? `${s.slice(0, maxChars - 1)}…` : s; };
   return (
-    <div ref={ref} style={{ height: angled ? height + 36 : height }} data-testid="bar-chart">
+    <div ref={ref} style={{ height: angled ? height + 46 : height }} data-testid="bar-chart">
       <ResponsiveContainer>
         <BarChart data={data} margin={{ left: -10, right: 8, top: 8 }}>
           <CartesianGrid stroke="#1e293b" strokeDasharray="3 3" vertical={false} />
           <XAxis dataKey={x} tick={{ fill: "#94a3b8", fontSize: 11 }} axisLine={false} tickLine={false} interval={0} tickFormatter={short}
-            angle={angled ? -35 : 0} textAnchor={angled ? "end" : "middle"} height={angled ? 66 : 30} />
+            angle={angled ? -35 : 0} textAnchor={angled ? "end" : "middle"} height={angled ? 76 : 30} />
           <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={money ? inrShort : undefined} width={60} />
           <Tooltip {...tip} cursor={{ fill: "rgba(139,92,246,.08)" }} formatter={(v, n) => [money ? inr(v) : v, n]} labelFormatter={label} />
           {bars.length > 1 && <Legend wrapperStyle={{ fontSize: 12 }} iconType="circle" itemSorter={(item) => bars.findIndex((b) => b.name === item.value)} />}
