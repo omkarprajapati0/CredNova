@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Users, Pencil, UserPlus } from "lucide-react";
+import { Users, Pencil, UserPlus, Ban } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { GlassCard, PageHeader, LoadingBlock, ErrorState, EmptyState, Field, SampleBadge } from "@/components/common";
@@ -75,6 +76,31 @@ function ApproveDialog({ user, onClose }) {
   );
 }
 
+function RejectDialog({ user, onClose }) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const reject = async () => {
+    setBusy(true);
+    try {
+      await api.post(`/signups/${user.user_id}/reject`, { reason: reason.trim() });
+      toast.success(`${user.name}'s request was declined`); qc.invalidateQueries(); onClose();
+    } catch (e) { toast.error(apiError(e)); setBusy(false); }
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="border-slate-700 bg-[#0d1329]" data-testid="reject-signup-dialog">
+        <DialogHeader><DialogTitle>Decline {user.name}?</DialogTitle>
+          <DialogDescription>{user.email} will be removed from the waiting list and keep no access. They see a "request declined" message and get an email. A Level 2 manager can still give them a role later in Settings → Users & roles.</DialogDescription></DialogHeader>
+        <Field label="Reason (optional, shown to them)"><Textarea value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Not part of our team" className="border-slate-700 bg-[#0b1024]" data-testid="reject-reason-input" /></Field>
+        <DialogFooter><Button variant="ghost" onClick={onClose} data-testid="reject-cancel-btn">Cancel</Button>
+          <Button disabled={busy} onClick={reject} className="bg-red-600 hover:bg-red-500" data-testid="reject-confirm-btn">Decline request</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function PendingSignups() {
   const api = useApi();
   const qc = useQueryClient();
@@ -82,6 +108,7 @@ function PendingSignups() {
   const [pick, setPick] = useState(null);
   const [busy, setBusy] = useState("");
   const [confirmMgr, setConfirmMgr] = useState(null);
+  const [rejecting, setRejecting] = useState(null);
   const q = useQuery({ queryKey: ["signups"], queryFn: async () => (await api.get("/signups")).data });
   const approveManager = async (u) => {
     setBusy(u.user_id);
@@ -91,7 +118,7 @@ function PendingSignups() {
   };
   return (
     <GlassCard icon={UserPlus} title={`Waiting for approval${q.data?.length ? ` (${q.data.length})` : ""}`} testId="pending-signups-card" className="mb-6">
-      <p className="mb-3 text-xs text-slate-400">People who signed up get no access until they are approved. Approving an agent asks for the PIN codes and city they cover, so cases can be allocated to them straight away. Manager access can only be approved by a Level 2 manager.</p>
+      <p className="mb-3 text-xs text-slate-400">People who signed up get no access until they are approved. Approving an agent asks for the PIN codes and city they cover, so cases can be allocated to them straight away. Manager access can only be approved or declined by a Level 2 manager. Reject turns away people you don't recognise.</p>
       {q.isLoading ? <LoadingBlock rows={2} /> : q.error ? <ErrorState message={apiError(q.error)} /> : q.data.length === 0 ? <EmptyState title="No one is waiting" /> : (
         <div className="divide-y divide-white/5">{q.data.map((u) => (
           <div key={u.user_id} className="flex flex-wrap items-center justify-between gap-3 py-3" data-testid={`signup-row-${u.email}`}>
@@ -109,10 +136,14 @@ function PendingSignups() {
               {!isL2 && u.requested_role === "manager" && <span className="text-[11px] text-slate-500">Needs a Level 2 manager for manager access</span>}
               <Button size="sm" variant={u.requested_role === "manager" ? "outline" : "default"} onClick={() => setPick(u)}
                 className={u.requested_role === "manager" ? "border-slate-700" : "bg-violet-600 hover:bg-violet-500"} data-testid={`approve-agent-${u.email}`}>Approve as Agent</Button>
+              {(isL2 || u.requested_role !== "manager") && (
+                <Button size="sm" variant="ghost" onClick={() => setRejecting(u)} className="text-red-300 hover:bg-red-500/10 hover:text-red-200" data-testid={`reject-signup-${u.email}`}><Ban className="mr-1 h-3.5 w-3.5" />Reject</Button>
+              )}
             </div>
           </div>))}</div>
       )}
       {pick && <ApproveDialog user={pick} onClose={() => setPick(null)} />}
+      {rejecting && <RejectDialog user={rejecting} onClose={() => setRejecting(null)} />}
       {confirmMgr && (
         <Dialog open onOpenChange={(o) => !o && setConfirmMgr(null)}>
           <DialogContent className="border-slate-700 bg-[#0d1329]" data-testid="approve-manager-dialog">

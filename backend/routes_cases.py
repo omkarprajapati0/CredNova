@@ -76,7 +76,8 @@ async def set_role(user_id: str, body: RoleIn, admin: dict = Depends(require_l2)
     if (effective_role(target.get("role")) == "manager_l2" and body.role != "manager_l2"
             and await db.users.count_documents({"role": "manager_l2", **IN_ENV}) <= 1):
         raise HTTPException(409, "Keep at least one Level 2 manager")
-    await db.users.update_one({"user_id": user_id}, {"$set": {"role": body.role}})
+    await db.users.update_one({"user_id": user_id}, {"$set": {"role": body.role},
+                                                     "$unset": {"rejected": "", "rejected_at": "", "rejected_by": "", "rejected_by_name": "", "reject_reason": ""}})
     if body.role == "agent":
         await ensure_agent_profile(target)
     await audit(admin, "user.role_change", "profile", user_id, {"from": target.get("role"), "to": body.role})
@@ -116,8 +117,30 @@ async def ensure_agent_profile(target: dict, area: dict | None = None):
 
 @router.get("/signups")
 async def pending_signups(manager: dict = Depends(require_manager)):
-    return await db.users.find({"role": "pending", **IN_ENV}, {"_id": 0, "user_id": 1, "name": 1, "email": 1, "created_at": 1,
-                                                               "requested_role": 1}).sort("created_at", -1).to_list(200)
+    return await db.users.find({"role": "pending", "rejected": {"$ne": True}, **IN_ENV},
+                               {"_id": 0, "user_id": 1, "name": 1, "email": 1, "created_at": 1, "requested_role": 1}).sort("created_at", -1).to_list(200)
+
+
+class RejectIn(BaseModel):
+    reason: str = Field(default="", max_length=300)
+
+
+@router.post("/signups/{user_id}/reject")
+async def reject_signup(user_id: str, body: RejectIn, manager: dict = Depends(require_manager)):
+    """Turns a pending sign-up away: they keep no access and leave the waiting list. A Level 2 manager can still give them a role later."""
+    target = await db.users.find_one({"user_id": user_id, "role": "pending", "rejected": {"$ne": True}, **IN_ENV}, {"_id": 0})
+    if target is None:
+        raise HTTPException(404, "No pending sign-up found")
+    if target.get("requested_role") == "manager" and manager["role"] != "manager_l2":
+        raise HTTPException(403, "Only a Level 2 manager can decline a manager access request")
+    reason = body.reason.strip()
+    await db.users.update_one({"user_id": user_id, "role": "pending"}, {"$set": {
+        "rejected": True, "rejected_at": now_iso(), "rejected_by": manager["user_id"], "rejected_by_name": manager.get("name", ""), "reject_reason": reason}})
+    await audit(manager, "user.reject_signup", "profile", user_id, {"email": target.get("email"), "requested": target.get("requested_role"), "reason": reason})
+    await notify([user_id], "account", "Access request declined",
+                 "Your request for access to CredNova was declined." + (f" Reason: {reason}" if reason else "") +
+                 " If you think this is a mistake, contact your manager.", "", email=True)
+    return {"user_id": user_id, "rejected": True}
 
 
 class AccessRequestIn(BaseModel):
@@ -127,8 +150,8 @@ class AccessRequestIn(BaseModel):
 @router.post("/me/access-request")
 async def access_request(body: AccessRequestIn, member: dict = Depends(current_member)):
     """A pending user records which portal they signed in through, so approvers see what access they want."""
-    if member["role"] != "pending":
-        return {"requested_role": None, "role": member["role"]}
+    if member["role"] != "pending" or member.get("rejected"):
+        return {"requested_role": member.get("requested_role"), "role": member["role"]}
     prev = await db.users.find_one_and_update({"user_id": member["user_id"], "role": "pending"},
                                               {"$set": {"requested_role": body.portal}}, projection={"_id": 0, "requested_role": 1})
     if body.portal == "manager" and (prev or {}).get("requested_role") != "manager":
@@ -140,7 +163,7 @@ async def access_request(body: AccessRequestIn, member: dict = Depends(current_m
 
 @router.post("/signups/{user_id}/approve-manager")
 async def approve_manager(user_id: str, admin: dict = Depends(require_l2)):
-    target = await db.users.find_one_and_update({"user_id": user_id, "role": "pending", **IN_ENV}, {"$set": {"role": "manager_l1"}},
+    target = await db.users.find_one_and_update({"user_id": user_id, "role": "pending", "rejected": {"$ne": True}, **IN_ENV}, {"$set": {"role": "manager_l1"}},
                                                 projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     if target is None:
         raise HTTPException(404, "No pending sign-up found")
@@ -151,7 +174,7 @@ async def approve_manager(user_id: str, admin: dict = Depends(require_l2)):
 
 @router.post("/signups/{user_id}/approve-agent")
 async def approve_agent(user_id: str, body: ApproveIn, manager: dict = Depends(require_manager)):
-    target = await db.users.find_one_and_update({"user_id": user_id, "role": "pending", **IN_ENV}, {"$set": {"role": "agent"}},
+    target = await db.users.find_one_and_update({"user_id": user_id, "role": "pending", "rejected": {"$ne": True}, **IN_ENV}, {"$set": {"role": "agent"}},
                                                 projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     if target is None:
         raise HTTPException(404, "No pending sign-up found")
