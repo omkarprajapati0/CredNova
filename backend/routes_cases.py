@@ -7,6 +7,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, BackgroundTasks, Query
 from pydantic import BaseModel, Field, EmailStr, field_validator
 
+from security import limit_user, mask_pii, looks_like_formula
 from core import (db, new_id, now_iso, ROLES, ROLE_LABELS, RANK, IN_ENV, effective_role, current_member, require_manager,
                   require_l2, require_staff, require_role, get_case_for, case_scope, audit, add_activity, is_manager, PIN_GEO, notify)
 from pymongo import ReturnDocument
@@ -52,7 +53,7 @@ class AuthEventIn(BaseModel):
 
 
 @router.post("/auth/event")
-async def auth_event(body: AuthEventIn, member: dict = Depends(current_member)):
+async def auth_event(body: AuthEventIn, member: dict = Depends(current_member), _rl: dict = Depends(limit_user("auth_event", 20, 60))):
     await audit(member, f"auth.{body.event}", "session", member["user_id"])
     return {"ok": True}
 
@@ -142,7 +143,7 @@ class RejectIn(BaseModel):
 
 
 @router.post("/signups/{user_id}/reject")
-async def reject_signup(user_id: str, body: RejectIn, manager: dict = Depends(require_manager)):
+async def reject_signup(user_id: str, body: RejectIn, manager: dict = Depends(require_manager), _rl: dict = Depends(limit_user("signup_actions", 30, 60))):
     """Turns a pending sign-up away: they keep no access and leave the waiting list. A Level 2 manager can still give them a role later."""
     target = await db.users.find_one({"user_id": user_id, "role": "pending", "rejected": {"$ne": True}, **IN_ENV}, {"_id": 0})
     if target is None:
@@ -166,7 +167,7 @@ class AccessRequestIn(BaseModel):
 
 
 @router.post("/me/access-request")
-async def access_request(body: AccessRequestIn, member: dict = Depends(current_member)):
+async def access_request(body: AccessRequestIn, member: dict = Depends(current_member), _rl: dict = Depends(limit_user("access_request", 10, 60))):
     """A pending user records which portal they signed in through, so approvers see what access they want."""
     if member["role"] != "pending" or member.get("rejected"):
         return {"requested_role": member.get("requested_role"), "role": member["role"]}
@@ -180,7 +181,7 @@ async def access_request(body: AccessRequestIn, member: dict = Depends(current_m
 
 
 @router.post("/signups/{user_id}/approve-manager")
-async def approve_manager(user_id: str, admin: dict = Depends(require_l2)):
+async def approve_manager(user_id: str, admin: dict = Depends(require_l2), _rl: dict = Depends(limit_user("signup_actions", 30, 60))):
     target = await db.users.find_one_and_update({"user_id": user_id, "role": "pending", "rejected": {"$ne": True}, **IN_ENV}, {"$set": {"role": "manager_l1"}},
                                                 projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     if target is None:
@@ -191,7 +192,7 @@ async def approve_manager(user_id: str, admin: dict = Depends(require_l2)):
 
 
 @router.post("/signups/{user_id}/approve-agent")
-async def approve_agent(user_id: str, body: ApproveIn, manager: dict = Depends(require_manager)):
+async def approve_agent(user_id: str, body: ApproveIn, manager: dict = Depends(require_manager), _rl: dict = Depends(limit_user("signup_actions", 30, 60))):
     target = await db.users.find_one_and_update({"user_id": user_id, "role": "pending", "rejected": {"$ne": True}, **IN_ENV}, {"$set": {"role": "agent"}},
                                                 projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     if target is None:
@@ -249,7 +250,7 @@ class LocationIn(BaseModel):
 
 
 @router.post("/agents/me/location")
-async def my_location(body: LocationIn, member: dict = Depends(require_role("agent"))):
+async def my_location(body: LocationIn, member: dict = Depends(require_role("agent")), _rl: dict = Depends(limit_user("location", 30, 60))):
     loc = {"lat": round(body.lat, 5), "lng": round(body.lng, 5), "accuracy": round(body.accuracy), "at": now_iso()}
     res = await db.agents.update_one({"user_id": member["user_id"], "on_duty": True}, {"$set": {"location": loc}})
     if not res.matched_count:
@@ -298,13 +299,27 @@ async def list_cases(member: dict = Depends(require_staff), q: str = "", risk: s
     base = {k: v for k, v in f.items() if k != "risk_category"}
     for r in ("high", "medium", "low"):
         counts[r] = await db.recovery_cases.count_documents({**base, "risk_category": r})
-    return {"items": items, "total": total, "page": page, "page_size": page_size, "risk_counts": counts}
+    return {"items": [mask_pii(c) for c in items], "total": total, "page": page, "page_size": page_size, "risk_counts": counts}
+
+
+_pii_views: dict[tuple, float] = {}
+
+
+async def audit_pii_view(member: dict, case: dict) -> None:
+    """Opening a case shows the customer's phone and email; record who looked (once per user and case per hour)."""
+    import time
+    key = (member["user_id"], case["id"])
+    if time.monotonic() - _pii_views.get(key, -1e9) < 3600:
+        return
+    _pii_views[key] = time.monotonic()
+    await audit(member, "case.pii_view", "case", case["id"], {"case_number": case["case_number"]})
 
 
 @router.get("/cases/{case_id}")
 async def case_detail(case_id: str, member: dict = Depends(require_staff)):
     case = await get_case_for(member, case_id)
     q = {"case_id": case_id}
+    await audit_pii_view(member, case)
     return {
         "case": case,
         "customer": await db.customers.find_one({"id": case["customer_id"]}, {"_id": 0}),
@@ -337,6 +352,11 @@ def validate_record(raw: dict) -> tuple[dict, list[str]]:
     rec["customer_code"] = g("customer_code")
     if not rec["customer_code"]:
         errs.append("Customer ID is missing")
+    elif not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_/-]{0,39}", rec["customer_code"]):
+        errs.append("Customer ID may only contain letters, numbers, - _ / (max 40)")
+    formula = [k for k, v in raw.items() if looks_like_formula(v or "") and k not in ("outstanding", "dpd")]
+    if formula:
+        errs.append("Value looks like a spreadsheet formula (starts with = + - @) in: " + ", ".join(sorted(formula)))
     rec["customer_name"] = g("customer_name")
     if not re.fullmatch(r"[A-Za-z][A-Za-z .'-]{1,99}", rec["customer_name"]):
         errs.append("Customer Name is missing or invalid")
@@ -370,6 +390,8 @@ def validate_record(raw: dict) -> tuple[dict, list[str]]:
     if not re.fullmatch(r"\d{6}", rec["pin_code"]):
         errs.append("PIN Code must be 6 digits")
     rec["payment_history"] = g("payment_history")[:120]
+    if rec["payment_history"] and not re.fullmatch(r"[A-Za-z ,|]{1,120}", rec["payment_history"]):
+        errs.append("Previous Payment History must be P/M tokens (e.g. P,M,P) or a word like Good/Average/Poor")
     rec["address"] = g("address")[:500]
     consent = g("sms_opt_in").lower()
     if consent not in ("", "true", "false", "yes", "no", "1", "0"):
@@ -386,12 +408,17 @@ REQUIRED = ["customer_code", "customer_name", "loan_number", "outstanding", "emi
 
 
 @router.post("/imports/validate")
-async def validate_import(file: UploadFile = File(...), member: dict = Depends(require_manager)):
-    if not (file.filename or "").lower().endswith(".csv"):
-        raise HTTPException(422, "Only .csv files are accepted")
-    content = await file.read()
+async def validate_import(file: UploadFile = File(...), member: dict = Depends(require_manager), _rl: dict = Depends(limit_user("imports", 10, 600))):
+    name = (file.filename or "").strip()
+    if not name.lower().endswith(".csv") or not re.fullmatch(r"[\w .()\[\]-]{1,120}\.csv", name, re.I):
+        raise HTTPException(422, "Only .csv files with a plain file name are accepted")
+    if (file.content_type or "").lower() not in ("text/csv", "application/vnd.ms-excel", "application/csv", "text/plain", "application/octet-stream", ""):
+        raise HTTPException(415, "File type is not CSV")
+    content = await file.read(2 * 1024 * 1024 + 1)
     if len(content) > 2 * 1024 * 1024:
         raise HTTPException(413, "File is larger than 2 MB")
+    if b"\x00" in content or content[:4] in (b"PK\x03\x04", b"%PDF", b"\x7fELF", b"MZ\x90\x00"):
+        raise HTTPException(415, "File is not a plain-text CSV (save the sheet as CSV UTF-8 first)")
     try:
         text = content.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -438,7 +465,7 @@ class CommitIn(BaseModel):
 
 
 @router.post("/imports/{batch_id}/commit")
-async def commit_import(batch_id: str, body: CommitIn, member: dict = Depends(require_manager)):
+async def commit_import(batch_id: str, body: CommitIn, member: dict = Depends(require_manager), _rl: dict = Depends(limit_user("imports_commit", 10, 600))):
     batch = await db.import_batches.find_one_and_update({"id": batch_id, "status": "validated"}, {"$set": {"status": "committing"}}, projection={"_id": 0})
     if not batch:
         raise HTTPException(409, "This batch was already imported or does not exist")
@@ -481,7 +508,7 @@ class CaseIn(BaseModel):
 
 
 @router.post("/cases")
-async def manual_case(body: CaseIn, member: dict = Depends(require_manager)):
+async def manual_case(body: CaseIn, member: dict = Depends(require_manager), _rl: dict = Depends(limit_user("manual_case", 30, 60))):
     rec, errs = validate_record({k: str(v) for k, v in body.model_dump().items()})
     if errs:
         raise HTTPException(422, "; ".join(errs))
@@ -505,10 +532,12 @@ class CaseEditIn(BaseModel):
 
 
 @router.put("/cases/{case_id}")
-async def edit_case(case_id: str, body: CaseEditIn, member: dict = Depends(require_manager)):
+async def edit_case(case_id: str, body: CaseEditIn, member: dict = Depends(require_manager), _rl: dict = Depends(limit_user("edit_case", 30, 60))):
     case = await get_case_for(member, case_id)
     if not re.fullmatch(r"[6-9]\d{9}", body.phone) or not re.fullmatch(r"\d{6}", body.pin_code) or not parse_date(body.emi_due_date):
         raise HTTPException(422, "Invalid phone, PIN code or date")
+    if "*" in str(body.email) or not re.fullmatch(r"[A-Za-z][A-Za-z .'-]{1,99}", body.customer_name.strip()):
+        raise HTTPException(422, "Invalid customer name or email (masked values can't be saved)")
     geo = PIN_GEO.get(body.pin_code)
     address_geo = await geocode_address(body.address)
     coordinates = address_geo.get("coordinates")
@@ -537,7 +566,7 @@ async def edit_case(case_id: str, body: CaseEditIn, member: dict = Depends(requi
 
 
 @router.delete("/cases/{case_id}")
-async def delete_case(case_id: str, member: dict = Depends(require_l2)):
+async def delete_case(case_id: str, member: dict = Depends(require_l2), _rl: dict = Depends(limit_user("delete_case", 10, 60))):
     case = await get_case_for(member, case_id)
     if await db.payments.count_documents({"case_id": case_id, "status": "successful"}):
         raise HTTPException(409, "Cases with verified payments cannot be deleted; close the case instead")
@@ -576,7 +605,7 @@ async def update_status(case_id: str, body: StatusIn, member: dict = Depends(req
 
 
 @router.post("/cases/{case_id}/analyse")
-async def reanalyse(case_id: str, member: dict = Depends(require_staff)):
+async def reanalyse(case_id: str, member: dict = Depends(require_staff), _rl: dict = Depends(limit_user("ai_rerun", 6, 60))):
     await get_case_for(member, case_id)
     a = await analyse_case(case_id, member, use_llm=True)
     await audit(member, "ai.risk_analysis", "recovery_case", case_id, {"score": a["risk_score"], "ai_status": a["ai_status"]})
@@ -603,7 +632,7 @@ async def recommendations(member: dict = Depends(require_manager), case_ids: str
     f = {"id": {"$in": case_ids.split(",")}} if case_ids else {"assigned_agent_id": None, "status": {"$nin": ["recovered", "closed"]}}
     cases = await db.recovery_cases.find(f, {"_id": 0}).sort("priority", -1).limit(limit).to_list(limit)
     agents, load = await _allocation_pool()
-    return [{"case": c, "options": (await rank_agents_with_routes(c, agents, load))[:3]} for c in cases]
+    return [{"case": mask_pii(c), "options": (await rank_agents_with_routes(c, agents, load))[:3]} for c in cases]
 
 
 @router.get("/allocation/case-options/{case_id}")
@@ -621,7 +650,7 @@ async def case_options(case_id: str, member: dict = Depends(require_manager)):
         o["blocked"] = None if a["id"] in eligible else ("unavailable" if not a.get("available", True) else "full")
         out.append(o)
     out.sort(key=lambda o: (o["blocked"] is not None, *sort_key(o)))
-    return {"case": case, "options": out}
+    return {"case": mask_pii(case), "options": out}
 
 
 class AutoPreviewIn(BaseModel):
@@ -652,7 +681,7 @@ class AutoApplyIn(BaseModel):
 
 
 @router.post("/allocation/auto/apply")
-async def auto_apply(body: AutoApplyIn, member: dict = Depends(require_manager)):
+async def auto_apply(body: AutoApplyIn, member: dict = Depends(require_manager), _rl: dict = Depends(limit_user("auto_apply", 10, 60))):
     """Applies a reviewed plan. Each item is re-checked: case still unassigned, agent available with free capacity."""
     assigned, skipped = [], []
     agents = {a["id"]: a for a in await db.agents.find({"id": {"$in": list({i.agent_id for i in body.items})}}, {"_id": 0}).to_list(500)}
@@ -683,7 +712,7 @@ class AssignIn(BaseModel):
 
 
 @router.post("/allocation/assign")
-async def assign(body: AssignIn, member: dict = Depends(require_manager)):
+async def assign(body: AssignIn, member: dict = Depends(require_manager), _rl: dict = Depends(limit_user("assign", 60, 60))):
     case = await get_case_for(member, body.case_id)
     agent = await db.agents.find_one({"id": body.agent_id}, {"_id": 0})
     if not agent:
@@ -738,7 +767,7 @@ async def put_risk(body: RiskConfigIn, member: dict = Depends(require_l2)):
 
 
 @router.post("/settings/risk/rescore")
-async def rescore_all(bg: BackgroundTasks, member: dict = Depends(require_l2)):
+async def rescore_all(bg: BackgroundTasks, member: dict = Depends(require_l2), _rl: dict = Depends(limit_user("rescore", 3, 600))):
     ids = [c["id"] for c in await db.recovery_cases.find({"status": {"$nin": ["closed"]}}, {"_id": 0, "id": 1}).to_list(10000)]
 
     async def run():

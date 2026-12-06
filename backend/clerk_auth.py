@@ -3,6 +3,7 @@ are set: /api/clerk/config for the frontend, the /api/__clerk production relay
 (zero DNS per app), and the require_user dependency for protected routes."""
 
 import os
+from urllib.parse import urlparse
 from functools import lru_cache
 
 import jwt
@@ -124,8 +125,22 @@ def require_user(request: Request) -> dict:
     if not _secret_key():
         raise HTTPException(status_code=503, detail="Clerk is not configured")
     auth = request.headers.get("authorization", "")
-    token = auth[7:] if auth.lower().startswith("bearer ") else request.cookies.get("__session", "")
+    from_cookie = not auth.lower().startswith("bearer ")
+    token = request.cookies.get("__session", "") if from_cookie else auth[7:]
     if not token:
         raise HTTPException(status_code=401, detail="Not signed in")
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host", "")).split(",")[0].strip().lower()
+    if from_cookie and request.method not in ("GET", "HEAD", "OPTIONS"):
+        # CSRF guard: a cookie-authenticated change must come from this app's own pages.
+        origin = request.headers.get("origin") or request.headers.get("referer") or ""
+        if urlparse(origin).netloc.lower() != host:
+            raise HTTPException(status_code=403, detail="Cross-site request blocked")
     claims = verify_session_token(token)
-    return {"user_id": claims["sub"], "session_id": claims.get("sid"), "claims": claims}
+    azp = claims.get("azp")
+    # Authorized-party check: a token minted on one site must be used from that same site's pages.
+    page = {urlparse(request.headers.get(h) or "").netloc.lower() for h in ("origin", "referer")} - {""}
+    allowed = {h.strip().lower() for h in os.environ.get("CLERK_AUTHORIZED_HOSTS", "").split(",") if h.strip()} | (page or {host})
+    if azp and urlparse(azp).netloc.lower() not in allowed:
+        raise HTTPException(status_code=401, detail="Session was issued for another site")
+    return {"user_id": claims["sub"], "session_id": claims.get("sid"), "claims": claims,
+            "ip": _client_ip(request), "user_agent": request.headers.get("user-agent", "")}

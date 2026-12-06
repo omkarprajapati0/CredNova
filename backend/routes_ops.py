@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, BackgroundTasks
 from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError
 
+from security import limit_user, limit_ip
 from core import (db, new_id, now_iso, today_str, require_staff, require_manager, require_l2, get_case_for, case_scope,
                   audit, add_activity, notify, manager_user_ids, is_manager)
 from ai_service import analyse_case
@@ -58,7 +59,7 @@ def _valid_future(d: str, max_days: int = 90) -> bool:
 
 
 @router.post("/cases/{case_id}/calls")
-async def log_call(case_id: str, body: CallIn, bg: BackgroundTasks, member: dict = Depends(require_staff)):
+async def log_call(case_id: str, body: CallIn, bg: BackgroundTasks, member: dict = Depends(require_staff), _rl: dict = Depends(limit_user("calls", 60, 60))):
     case = await get_case_for(member, case_id)
     _owner_ok(member, case)
     if body.outcome not in CALL_OUTCOMES:
@@ -94,7 +95,7 @@ class NoteIn(BaseModel):
 
 
 @router.post("/cases/{case_id}/notes")
-async def add_note(case_id: str, body: NoteIn, bg: BackgroundTasks, member: dict = Depends(require_staff)):
+async def add_note(case_id: str, body: NoteIn, bg: BackgroundTasks, member: dict = Depends(require_staff), _rl: dict = Depends(limit_user("notes", 60, 60))):
     case = await get_case_for(member, case_id)
     _owner_ok(member, case)
     if await _dedupe(body.client_id):
@@ -118,7 +119,7 @@ class VisitIn(BaseModel):
 
 
 @router.post("/cases/{case_id}/visits")
-async def schedule_visit(case_id: str, body: VisitIn, member: dict = Depends(require_staff)):
+async def schedule_visit(case_id: str, body: VisitIn, member: dict = Depends(require_staff), _rl: dict = Depends(limit_user("visits", 30, 60))):
     case = await get_case_for(member, case_id)
     _owner_ok(member, case)
     try:
@@ -167,7 +168,7 @@ async def _visit_for(member: dict, visit_id: str) -> tuple[dict, dict]:
 
 
 @router.post("/visits/{visit_id}/checkin")
-async def checkin(visit_id: str, body: GeoIn, member: dict = Depends(require_staff)):
+async def checkin(visit_id: str, body: GeoIn, member: dict = Depends(require_staff), _rl: dict = Depends(limit_user("visit_geo", 30, 60))):
     visit, case = await _visit_for(member, visit_id)
     if visit["status"] != "scheduled":
         raise HTTPException(409, f"Visit is already {visit['status']}")
@@ -181,7 +182,7 @@ async def checkin(visit_id: str, body: GeoIn, member: dict = Depends(require_sta
 
 
 @router.post("/visits/{visit_id}/checkout")
-async def checkout(visit_id: str, body: GeoIn, bg: BackgroundTasks, member: dict = Depends(require_staff)):
+async def checkout(visit_id: str, body: GeoIn, bg: BackgroundTasks, member: dict = Depends(require_staff), _rl: dict = Depends(limit_user("visit_geo", 30, 60))):
     visit, case = await _visit_for(member, visit_id)
     if visit["status"] != "in_progress":
         raise HTTPException(409, "Check in before checking out")
@@ -221,7 +222,7 @@ class PtpIn(BaseModel):
 
 
 @router.post("/cases/{case_id}/promises")
-async def create_promise(case_id: str, body: PtpIn, member: dict = Depends(require_staff)):
+async def create_promise(case_id: str, body: PtpIn, member: dict = Depends(require_staff), _rl: dict = Depends(limit_user("promises", 30, 60))):
     case = await get_case_for(member, case_id)
     _owner_ok(member, case)
     if not _valid_future(body.promised_date, 60):
@@ -315,7 +316,7 @@ class PtpStatusIn(BaseModel):
 
 
 @router.patch("/promises/{ptp_id}")
-async def update_promise(ptp_id: str, body: PtpStatusIn, member: dict = Depends(require_staff)):
+async def update_promise(ptp_id: str, body: PtpStatusIn, member: dict = Depends(require_staff), _rl: dict = Depends(limit_user("promises", 30, 60))):
     ptp = await db.promise_to_pay.find_one({"id": ptp_id}, {"_id": 0})
     if not ptp:
         raise HTTPException(404, "Promise not found")
@@ -356,7 +357,7 @@ class PaymentIn(BaseModel):
 
 
 @router.post("/cases/{case_id}/payments")
-async def create_payment(case_id: str, body: PaymentIn, member: dict = Depends(require_staff)):
+async def create_payment(case_id: str, body: PaymentIn, member: dict = Depends(require_staff), _rl: dict = Depends(limit_user("payment_links", 10, 60))):
     case = await get_case_for(member, case_id)
     _owner_ok(member, case)
     pending = await db.payments.find({"case_id": case_id, "status": {"$in": ["pending", "processing"]}}, {"_id": 0, "amount": 1}).to_list(100)
@@ -379,7 +380,7 @@ async def create_payment(case_id: str, body: PaymentIn, member: dict = Depends(r
 
 
 @router.get("/public/pay/{token}")
-async def public_payment(token: str):
+async def public_payment(token: str, _rl: None = Depends(limit_ip("public_pay", 30, 60))):
     p = await db.payments.find_one({"link_token": token}, {"_id": 0})
     if not p:
         raise HTTPException(404, "Payment link not found")
@@ -397,7 +398,7 @@ def sign(payload: bytes) -> str:
 
 
 @router.post("/public/pay/{token}/simulate")
-async def simulate_payment(token: str, body: SimIn):
+async def simulate_payment(token: str, body: SimIn, _rl: None = Depends(limit_ip("public_pay_sim", 10, 60))):
     p = await db.payments.find_one({"link_token": token}, {"_id": 0})
     if not p:
         raise HTTPException(404, "Payment link not found")
@@ -467,7 +468,7 @@ async def process_webhook(raw: bytes, signature: str) -> dict:
 
 
 @router.post("/payments/webhook")
-async def payment_webhook(request: Request):
+async def payment_webhook(request: Request, _rl: None = Depends(limit_ip("webhook", 120, 60))):
     return await process_webhook(await request.body(), request.headers.get("x-riq-signature", ""))
 
 
@@ -503,7 +504,7 @@ class RefundIn(BaseModel):
 
 
 @router.post("/payments/{payment_id}/refund")
-async def refund(payment_id: str, body: RefundIn, member: dict = Depends(require_l2)):
+async def refund(payment_id: str, body: RefundIn, member: dict = Depends(require_l2), _rl: dict = Depends(limit_user("refunds", 5, 60))):
     p = await db.payments.find_one_and_update({"id": payment_id, "status": "successful"}, {"$set": {"status": "refunded", "refunded_at": now_iso(), "refund_reason": body.reason}}, projection={"_id": 0})
     if not p:
         raise HTTPException(409, "Only successful payments can be refunded")
@@ -519,7 +520,7 @@ async def refund(payment_id: str, body: RefundIn, member: dict = Depends(require
 
 
 @router.post("/cases/{case_id}/reminder")
-async def send_reminder(case_id: str, member: dict = Depends(require_staff)):
+async def send_reminder(case_id: str, member: dict = Depends(require_staff), _rl: dict = Depends(limit_user("reminders", 10, 60))):
     case = await get_case_for(member, case_id)
     _owner_ok(member, case)
     last = await db.recovery_activities.find_one({"case_id": case_id, "type": "reminder"}, {"_id": 0}, sort=[("created_at", -1)])

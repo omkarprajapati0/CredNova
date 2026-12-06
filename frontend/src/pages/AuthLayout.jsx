@@ -5,6 +5,12 @@ import { BarChart3, ShieldCheck, BrainCircuit, MapPinned, Briefcase, Navigation 
 
 const PORTALS = [["manager", "Manager", Briefcase], ["agent", "Field Agent", Navigation]];
 
+function SignedOutNotice() {
+  const [show] = useState(() => { const v = sessionStorage.getItem("cn-signed-out"); sessionStorage.removeItem("cn-signed-out"); return !!v; });
+  if (!show) return null;
+  return <p className="mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200" data-testid="signed-out-notice">Your session was signed out by a manager or from another device. Please sign in again.</p>;
+}
+
 function PortalTabs({ signUp }) {
   const [portal, setPortal] = useState(sessionStorage.getItem("cn-portal") || "manager");
   const pick = (p) => { setPortal(p); sessionStorage.setItem("cn-portal", p); };
@@ -63,6 +69,7 @@ export default function AuthLayout({ children }) {
           <div className="text-2xl font-extrabold text-white">Cred<span className="text-violet-400">Nova</span></div>
           <div className="text-xs text-slate-400">One Case. One Trail. Full Visibility.</div>
         </div>
+        {pathname.startsWith("/sign-in") && <SignedOutNotice />}
         {(pathname.startsWith("/sign-in") || pathname.startsWith("/sign-up")) && <PortalTabs signUp={pathname.startsWith("/sign-up")} />}
         <div data-testid="auth-form-container">{children}</div>
       </div>

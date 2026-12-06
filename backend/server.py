@@ -12,7 +12,9 @@ from dotenv import load_dotenv  # noqa: E402
 load_dotenv(ROOT_DIR / ".env")
 
 import os  # noqa: E402
-from fastapi import FastAPI, Depends, WebSocket, WebSocketDisconnect, HTTPException  # noqa: E402
+from fastapi import FastAPI, Depends, Request, HTTPException  # noqa: E402
+from fastapi.responses import JSONResponse  # noqa: E402
+from fastapi import WebSocket, WebSocketDisconnect  # noqa: E402
 from starlette.middleware.cors import CORSMiddleware  # noqa: E402
 from pymongo import ASCENDING, DESCENDING, IndexModel  # noqa: E402
 
@@ -21,6 +23,8 @@ from core import db, client, require_l2, audit, RETIRED_ROLES, PIN_GEO  # noqa: 
 import routes_cases  # noqa: E402
 import routes_ops  # noqa: E402
 import analytics  # noqa: E402
+import routes_security  # noqa: E402
+from security import check_rate, client_ip  # noqa: E402
 from seed import seed_demo  # noqa: E402
 from clerk_auth import verify_session_token  # noqa: E402
 import realtime  # noqa: E402
@@ -54,6 +58,7 @@ INDEXES = {
     "import_batches": [ix("id", unique=True), ix("file_hash")],
     "settings": [ix("key", unique=True)],
     "cron_runs": [ix("run_id", unique=True)],
+    "user_sessions": [ix("sid", unique=True), ix("user_id", "-last_seen_at"), ix("-last_seen_at")],
 }
 
 
@@ -71,6 +76,7 @@ app.include_router(clerk_router)
 app.include_router(routes_cases.router)
 app.include_router(routes_ops.router)
 app.include_router(analytics.router)
+app.include_router(routes_security.router)
 
 
 @app.get("/api/health")
@@ -91,8 +97,28 @@ async def purge_demo(member: dict = Depends(require_l2)):
     return {"removed_cases": len(ids)}
 
 
-app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
-                   allow_methods=["*"], allow_headers=["*"])
+# Bearer tokens (not cookies) authenticate API calls, so cross-site requests never carry credentials.
+app.add_middleware(CORSMiddleware, allow_credentials=False, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
+                   allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], allow_headers=["Authorization", "Content-Type", "X-Riq-Signature"])
+
+MAX_BODY = 5 * 1024 * 1024  # largest legitimate request is a 2 MB CSV upload
+
+
+@app.middleware("http")
+async def guard_requests(request: Request, call_next):
+    """Reject oversized bodies and floods from a single address before any work is done."""
+    if request.url.path.startswith("/api/"):
+        try:
+            if int(request.headers.get("content-length") or 0) > MAX_BODY:
+                return JSONResponse({"detail": "Request is too large"}, status_code=413)
+        except ValueError:
+            return JSONResponse({"detail": "Invalid Content-Length"}, status_code=400)
+        if not request.url.path.startswith("/api/__clerk"):
+            try:
+                check_rate("ip_global", client_ip(request), 600, 60)
+            except HTTPException as e:
+                return JSONResponse({"detail": e.detail}, status_code=429, headers=e.headers)
+    return await call_next(request)
 
 
 async def rescore_on_model_upgrade():

@@ -13,6 +13,7 @@ import { useApi, apiError } from "@/lib/api";
 import { useMe } from "@/context/AppContext";
 import { fmtDate, label } from "@/lib/format";
 import { getTheme, useTheme } from "@/lib/theme";
+import { MySessions, SessionsAdmin } from "@/components/SessionControls";
 
 const RISK_LABELS = {
   dpd: "Days past due", recent_misses: "Recent missed EMIs", payment_history: "Payment track record", promise_reliability: "Promise reliability",
@@ -182,6 +183,8 @@ export default function SettingsPage({ profileOnly }) {
     <div className="space-y-5">
       <PageHeader title={profileOnly ? "Profile" : "Settings"} subtitle={profileOnly ? "Your account details" : "Account, notifications and platform configuration"} />
       <Profile />
+      <MySessions />
+      {!profileOnly && isManager && <SessionsAdmin />}
       {!profileOnly && <RiskConfig />}
       {!profileOnly && isL2 && <UsersAdmin />}
       {!profileOnly && isL2 && <DemoData />}

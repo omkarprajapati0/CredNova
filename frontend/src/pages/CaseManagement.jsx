@@ -78,6 +78,11 @@ export default function CaseManagement() {
   const qc = useQueryClient();
   const { isManager, isL2 } = useMe();
   const [form, setForm] = useState(null);
+  // Lists only carry masked phone/email; load the full record for editing.
+  const openEdit = async (id) => {
+    try { const d = (await api.get(`/cases/${id}`)).data; setForm({ id, initial: { ...d.case } }); }
+    catch (e) { toast.error(apiError(e)); }
+  };
   const [del, setDel] = useState(null);
   const agents = useQuery({ queryKey: ["agents"], enabled: !!isManager, queryFn: async () => (await api.get("/agents")).data });
   const doDelete = async () => {
@@ -86,7 +91,7 @@ export default function CaseManagement() {
   };
   const rowActions = isManager ? (c) => (
     <>
-      <DropdownMenuItem onClick={() => setForm({ id: c.id, initial: { ...c } })} data-testid={`case-edit-${c.case_number}`}>Edit record</DropdownMenuItem>
+      <DropdownMenuItem onClick={() => openEdit(c.id)} data-testid={`case-edit-${c.case_number}`}>Edit record</DropdownMenuItem>
       {isL2 && <DropdownMenuItem className="text-red-300" onClick={() => setDel(c)} data-testid={`case-delete-${c.case_number}`}>Delete</DropdownMenuItem>}
     </>
   ) : undefined;

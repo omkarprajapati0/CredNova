@@ -8,6 +8,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from pymongo.errors import DuplicateKeyError
 
+from security import limit_user, mask_pii, csv_safe
 from core import db, new_id, now, now_iso, today_str, require_staff, require_manager, current_member, is_manager, manager_user_ids
 
 router = APIRouter(prefix="/api")
@@ -137,14 +138,14 @@ async def manager_dashboard(member: dict = Depends(require_manager), range: str 
                  {"tone": "good", "text": f"{digital} payments via digital channels in this period"},
                  {"tone": "bad" if broken else "good", "text": f"{broken} broken promises in this period"},
                  {"tone": "bad" if unassigned else "good", "text": f"{unassigned} active cases awaiting allocation"}]
-    top_high = await db.recovery_cases.find({"status": {"$nin": CLOSED}, "risk_category": "high"}, {"_id": 0}).sort("priority", -1).limit(4).to_list(4)
-    opps = await db.recovery_cases.find({"status": {"$nin": CLOSED}, "$or": [{"ai_opportunity": {"$nin": ["", None]}}, {"sentiment": "positive"}]}, {"_id": 0}).sort("outstanding", -1).limit(4).to_list(4)
+    top_high = [mask_pii(c) for c in await db.recovery_cases.find({"status": {"$nin": CLOSED}, "risk_category": "high"}, {"_id": 0}).sort("priority", -1).limit(4).to_list(4)]
+    opps = [mask_pii(c) for c in await db.recovery_cases.find({"status": {"$nin": CLOSED}, "$or": [{"ai_opportunity": {"$nin": ["", None]}}, {"sentiment": "positive"}]}, {"_id": 0}).sort("outstanding", -1).limit(4).to_list(4)]
     sent = {s: await db.recovery_cases.count_documents({"status": {"$nin": CLOSED}, "sentiment": s}) for s in ("positive", "neutral", "negative")}
     recent_acts = await db.recovery_activities.find({}, {"_id": 0}).sort("created_at", -1).limit(8).to_list(8)
     return {
         "kpis": kpis, "trend": await recovery_trend(range), "risk": await risk_distribution({}), "agents": perf[:6],
         "locations": [{"pin_code": l["_id"], **{k: v for k, v in l.items() if k != "_id"}} for l in loc],
-        "recent_cases": await db.recovery_cases.find({}, {"_id": 0}).sort("updated_at", -1).limit(6).to_list(6),
+        "recent_cases": [mask_pii(c) for c in await db.recovery_cases.find({}, {"_id": 0}).sort("updated_at", -1).limit(6).to_list(6)],
         "recent_activity": await _with_case_numbers(recent_acts), "insights": insights,
         "ai": {"high_risk": top_high, "opportunities": opps, "sentiment": sent,
                "assessed": await db.recovery_cases.count_documents({"risk_score": {"$ne": None}}),
@@ -174,7 +175,7 @@ async def agent_dashboard(member: dict = Depends(require_staff)):
         "agent": agent,
         "kpis": {"assigned": len(active), "outstanding": round(total_out, 2), "recovered_today": round(sum(p["amount"] for p in today_pay), 2),
                  "recovered_today_count": len(today_pay), "performance": stats.get("collection_rate", 0)},
-        "cases": active,
+        "cases": [mask_pii(c) for c in active],
         "progress": {"recovered": stats.get("recovered", 0), "pending": round(total_out - high_out, 2), "at_risk": round(high_out, 2),
                      "collection_rate": stats.get("collection_rate", 0)},
         "today": await _with_case_numbers(acts), "visits": visits, "promises": promises,
@@ -228,7 +229,7 @@ async def analytics(member: dict = Depends(require_manager), range: str = "90d",
 
 
 @router.get("/reports/cases.csv")
-async def export_cases(member: dict = Depends(require_manager), agent_id: str = "", risk: str = "", status: str = ""):
+async def export_cases(member: dict = Depends(require_manager), agent_id: str = "", risk: str = "", status: str = "", _rl: dict = Depends(limit_user("export", 10, 600))):
     from core import audit
     cases = await db.recovery_cases.find(_case_filter(agent_id, risk, status), {"_id": 0}).sort("priority", -1).to_list(20000)
     buf = io.StringIO()
@@ -237,7 +238,7 @@ async def export_cases(member: dict = Depends(require_manager), agent_id: str = 
             "risk_category", "status", "assigned_agent_name", "pin_code", "city", "sentiment", "recommended_action", "is_demo"]
     w.writerow(cols)
     for c in cases:
-        w.writerow([c.get(k, "") for k in cols])
+        w.writerow([csv_safe(c.get(k, "")) for k in cols])
     await audit(member, "report.export_csv", "report", "cases", {"rows": len(cases), "agent_id": agent_id, "risk": risk, "status": status})
     return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv",
                              headers={"Content-Disposition": f"attachment; filename=crednova-cases-{today_str()}.csv"})

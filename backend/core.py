@@ -109,6 +109,16 @@ def _profile_from_clerk(cu: dict) -> dict:
 
 
 async def current_member(user: dict = Depends(require_user)) -> dict:
+    member = await _resolve_member(user)
+    from security import is_revoked, track_session
+    sid = user.get("session_id")
+    if sid and await is_revoked(sid):
+        raise HTTPException(401, "This session was signed out. Please sign in again.")
+    await track_session(user, member)
+    return member
+
+
+async def _resolve_member(user: dict) -> dict:
     uid = user["user_id"]
     member = await db.users.find_one({"user_id": uid}, {"_id": 0})
     if member is None or not member.get("role"):
