@@ -190,12 +190,15 @@ class DutyIn(BaseModel):
 @router.post("/agents/me/duty")
 async def my_duty(body: DutyIn, member: dict = Depends(require_role("agent"))):
     """Going on duty starts live-location sharing; going off duty stops it and clears the stored position."""
-    upd = {"$set": {"on_duty": True, "duty_since": now_iso()}} if body.on_duty else {"$set": {"on_duty": False}, "$unset": {"location": "", "duty_since": ""}}
-    res = await db.agents.update_one({"user_id": member["user_id"]}, upd)
-    if not res.matched_count:
+    agent = await db.agents.find_one({"user_id": member["user_id"]}, {"_id": 0, "id": 1, "on_duty": 1})
+    if not agent:
         raise HTTPException(404, "No agent profile linked to your account")
+    if bool(agent.get("on_duty")) == body.on_duty:
+        return {"on_duty": body.on_duty, "changed": False}  # idempotent: reloads don't reset duty_since or re-audit
+    upd = {"$set": {"on_duty": True, "duty_since": now_iso()}} if body.on_duty else {"$set": {"on_duty": False}, "$unset": {"location": "", "duty_since": ""}}
+    await db.agents.update_one({"id": agent["id"]}, upd)
     await audit(member, "agent.duty_on" if body.on_duty else "agent.duty_off", "agent", member["user_id"])
-    return {"on_duty": body.on_duty}
+    return {"on_duty": body.on_duty, "changed": True}
 
 
 class LocationIn(BaseModel):

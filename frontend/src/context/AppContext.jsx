@@ -54,12 +54,12 @@ export function GpsProvider({ children }) {
   const linked = isAgent && !!me?.agent;
 
   const setDuty = useCallback((on) => {
-    if (!linked) return;
-    api.post("/agents/me/duty", { on_duty: on }).catch(() => {});
+    if (!linked) return Promise.resolve();
+    return api.post("/agents/me/duty", { on_duty: on }).catch(() => {});
   }, [api, linked]);
 
   const stop = useCallback((silent) => {
-    if (watch.current !== null) navigator.geolocation.clearWatch(watch.current);
+    if (watch.current !== null && watch.current !== -1) navigator.geolocation.clearWatch(watch.current);
     watch.current = null;
     sent.current = null;
     setActive(false);
@@ -71,12 +71,15 @@ export function GpsProvider({ children }) {
     if (!navigator.geolocation) return setError("Geolocation is not supported on this device");
     if (watch.current !== null) return;
     setError("");
-    setDuty(true);
-    watch.current = navigator.geolocation.watchPosition(
+    watch.current = -1; // reserved while the duty call is in flight
+    setDuty(true).then(() => {
+      if (watch.current !== -1) return; // stopped meanwhile
+      watch.current = navigator.geolocation.watchPosition(
       (p) => { setPos({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }); setActive(true); },
       (e) => { setError(e.code === 1 ? "Location permission denied" : "Location unavailable"); stop(); },
       { enableHighAccuracy: true, maximumAge: 30000, timeout: 20000 },
-    );
+      );
+    });
   }, [stop, setDuty]);
 
   // Share the live position while on duty, at most once a minute unless the agent moved noticeably.
@@ -88,6 +91,20 @@ export function GpsProvider({ children }) {
     api.post("/agents/me/location", pos).then(() => setLastSent(new Date())).catch(() => { sent.current = null; });
   }, [api, linked, active, pos]);
 
+  // Heartbeat: a stationary phone may stop firing updates, so re-send the last fix every minute while on duty.
+  const posRef = useRef(null);
+  useEffect(() => { posRef.current = pos; }, [pos]);
+  useEffect(() => {
+    if (!linked || !active) return undefined;
+    const id = setInterval(() => {
+      const p = posRef.current;
+      if (!p) return;
+      sent.current = { ...p, t: Date.now() };
+      api.post("/agents/me/location", p).then(() => setLastSent(new Date())).catch(() => {});
+    }, SEND_EVERY_MS);
+    return () => clearInterval(id);
+  }, [api, linked, active]);
+
   // Resume sharing after a reload if the agent was still on duty.
   useEffect(() => {
     if (resumed.current || !linked) return;
@@ -95,7 +112,7 @@ export function GpsProvider({ children }) {
     if (me.agent.on_duty) start();
   }, [linked, me, start]);
 
-  useEffect(() => () => { if (watch.current !== null) navigator.geolocation.clearWatch(watch.current); }, []);
+  useEffect(() => () => { if (watch.current !== null && watch.current !== -1) navigator.geolocation.clearWatch(watch.current); }, []);
   const getOnce = useCallback(
     () => new Promise((resolve, reject) => {
       if (pos && active) return resolve(pos);

@@ -93,10 +93,10 @@ app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.envi
 
 
 async def backfill_case_geo():
-    """Cases created before the all-India PIN dataset get their PIN area centre."""
-    async for c in db.recovery_cases.find({"lat": None}, {"_id": 0, "id": 1, "pin_code": 1}):
+    """Keep each case at its PIN area centre (fills unmapped cases and picks up dataset updates)."""
+    async for c in db.recovery_cases.find({}, {"_id": 0, "id": 1, "pin_code": 1, "lat": 1, "lng": 1}):
         geo = PIN_GEO.get(c.get("pin_code") or "")
-        if geo:
+        if geo and (c.get("lat"), c.get("lng")) != (geo[1], geo[2]):
             await db.recovery_cases.update_one({"id": c["id"]}, {"$set": {"city": geo[0], "lat": geo[1], "lng": geo[2]}})
 
 

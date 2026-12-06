@@ -43,7 +43,7 @@ LOCAL_PIN_GEO = {
 
 
 def _load_india_pins() -> dict:
-    """All-India PIN code area centres (GeoNames postal codes, CC BY 4.0): {pin: [label, lat, lng]}."""
+    """All-India PIN code area centres from the India Post pincode directory (GODL-India; GeoNames fills gaps): {pin: [label, lat, lng]}."""
     import json
     from pathlib import Path
     path = Path(__file__).parent / "data" / "in_pin_geo.json"

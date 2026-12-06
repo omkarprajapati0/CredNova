@@ -1,0 +1,42 @@
+{
+  "summary": "Tested location-based allocation end to end (backend and UI) on the preview URL. Backend: 12/12 pytest pass (tests/test_location_allocation.py). Covered: duty on/off; 409 when sharing location off duty; 403 for managers; 422 for out-of-range lat; live position shown in /agents; off duty clears 'location' and 'duty_since' from the Mongo doc; nearest-first recommendations with live/area basis; case-options listing all agents with blocked ones last; geo for all-India PIN 110001; auto preview/apply (assigned, re-apply skipped, unknown agent skipped, source auto_location, reason text); manual assign source; and a unit test of plan_auto capacity including planned cases. UI: the agent's 'Go on duty' (geolocation granted, Bandra) sends POST duty true then location; labels read 'On duty · tap to stop' and 'On duty · live ±10m'; duty-sharing-note is visible; sharing resumes after reload; going off duty from dashboard-gps-btn sends duty false and the note disappears. Manager L2 /allocation: map shows '1 live'; duty-{amit} reads 'On duty · live 1 min ago' and the other agents read 'Off duty · PINs…'; recommendations show km plus a live/area tag; 'Choose another' opens assign-dialog listing 6 agents nearest first with Sneha (unavailable) disabled; confirming assigns with source Manual. In auto-allocate the summary and map render with 7 rows; after untick-all plus ticking 2 rows and changing one row's agent to Amit Verma, the apply body held only those 2 items with the chosen agents. History shows 'Auto Location' with 'Auto-allocated by location: 8.5 km away (live location)' and the agents received 'New case' notifications. Manual entry with PIN 110001 gives 'New Delhi G.P.O., New Delhi' on the map with distances above 1100 km. Regression: L1 manager dashboard and allocation load (0 live after off duty, no API errors); agent dashboard loads; the case-detail visit GPS check-in works ('GPS check-in recorded').",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "data/in_pin_geo.json (PIN_GEO)", "issue": "Many all-India GeoNames centroids are coarse. 6,842 of 19,238 PINs share coordinates with at least 5 other PINs. Examples: every Mumbai PIN outside LOCAL_PIN_GEO (400006, 400042-400060…) sits at 18.9808,72.8338, and the raw dataset puts 400050 Bandra ~9 km off; 115 Bengaluru PINs sit at 13.2257,77.575 (~28 km north of the city), including 560001. Outside the hand-checked local PINs, nearest-first ranking inside big cities is unreliable."},
+      {"endpoint": "location_service.sort_key", "issue": "Distances measured by area and by live location are ranked as if they were equal. An off-duty agent whose covered PIN centre matches the case (0 km 'area') outranks an on-duty agent who is physically there (0 km 'live') because covers_pin breaks the tie. On C-10051 (Andheri W) the live agent 8.5 km away ranked 3rd behind two agents shown at 0 and 6.3 km by area. This is by design, but managers may expect live agents to be preferred."},
+      {"endpoint": "POST /api/allocation/assign", "issue": "Does not check whether the agent is available before calling assign_case. assign_case does raise 409 for unavailable agents, so this is fine, but the capacity check is done only here and in auto_apply, not inside assign_case (a DRY risk)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "AutoAllocateDialog agent select", "issue": "The w-48 trigger cuts off longer labels, e.g. '★ it24.ganesh.prabhu · 0 k'.", "selector": "[data-testid^='auto-agent-']", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "GpsProvider resume", "issue": "Every full page load or reload while on duty calls start() again, which re-POSTs /agents/me/duty {on_duty:true}. That resets duty_since and writes another 'agent.duty_on' audit entry; 11 were written during this short test session. Suggestion: skip the duty POST when resuming, or make it idempotent on the backend (only set duty_since and audit when it changes from off to on).", "affected_selectors": ["gps-toggle-btn"]},
+      {"flow": "Live location heartbeat", "issue": "Location is sent only when watchPosition fires a new position. If a stationary agent's device stops firing updates, nothing is sent, and after 30 minutes the agent silently falls back to 'area' while still showing On duty. A setInterval heartbeat that re-sends the last position every ~60 s while active would prevent this. There is also a possible race: duty and location POSTs fire without awaiting each other, so the first location can get a 409 if the duty POST lands later. The ref is reset on error, but the retry waits for the next watch event. It did not happen in testing.", "affected_selectors": []}
+    ],
+    "design_issues": [
+      {"screen": "/allocation and agent dashboard maps", "issues": ["The dark tile layer shows labels in local scripts (Arabic, Chinese, Urdu) when zoomed out to all India. Consider an English-label tile style.", "The page map auto-fits to all India once a Delhi case exists, which makes the Mumbai markers hard to tell apart."]},
+      {"screen": "AssignDialog", "issues": ["The Cancel button has no data-testid."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_location_allocation.py", "/app/test_reports/pytest/pytest_location.xml"],
+  "action_items": [
+    "Make the duty POST idempotent and skip it when resuming, so reloads stop resetting duty_since and adding audit entries",
+    "Add a periodic location heartbeat while on duty, so stationary agents don't go stale after 30 min",
+    "Optional: improve the accuracy of the all-India PIN data (many PINs collapse to district centroids), or show a 'district-level' hint for coarse PINs",
+    "Optional: break distance ties in favour of live agents; widen the auto-agent select; add a data-testid to the assign dialog's Cancel button"
+  ],
+  "critical_code_review_comments": [
+    "location_service.py is clean. plan_auto correctly counts planned cases toward capacity (confirmed by unit test). auto_apply re-checks each item (still unassigned, agent available, capacity).",
+    "case_options and _allocation_pool call agent_workload once per agent, which is N queries. This is fine for 6 agents but should become a single aggregate as the team grows.",
+    "assign_case sends email notifications (notify email=True). Auto-allocating the real agent it24.ganesh.prabhu would email a real person. I avoided this in testing, but be careful with the default 'all ticked' plan."
+  ],
+  "updated_files": ["/app/backend/tests/test_location_allocation.py (new)"],
+  "success_rate": {"backend": "100% (12/12)", "frontend": "100% of requested flows"},
+  "seed_data_creation": "Created and then deleted (by id, via L2 DELETE /cases) the TEST cases: 2 from pytest (PINs 400050 and 110001), C-10051 (TEST Andheri Cust, 400053, created via API, with a TEST visit that was checked in) and C-10052 (TEST Delhi Manual, 110001, created via UI). No TEST customers or loans remain. Sample case C-10037 (Deepak Mehta) was auto-allocated to Priya Nair through the UI and stays assigned, which the briefing allows. Left behind: 'New case' notifications for Amit Verma and Priya Nair, plus audit entries (duty_on/off, assignments). Amit Verma is left off duty with no location field.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run the backend tests with: cd /app/backend && python -m pytest tests/test_location_allocation.py -n 0. They mint Clerk tokens through the Backend API (POST /sessions + /sessions/{id}/tokens) using the user_ids in USERS, and they clean up their own cases. Manual case names must contain only letters, spaces and .'- (no '_' or digits); loan numbers must match [A-Z0-9/-]. For UI sign-in: portal-tab-agent or portal-tab-manager, input[name=identifier], .cl-formButtonPrimary, password, then 424242 if asked. Grant geolocation with page.context.grant_permissions(['geolocation'], origin=URL) and set_geolocation. Never assign cases to agent 9fd541c4… (it24.ganesh.prabhu, a real email)."
+}

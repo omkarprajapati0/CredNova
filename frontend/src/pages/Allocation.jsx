@@ -80,7 +80,7 @@ function AssignDialog({ target, onClose }) {
           </Field>
           <Field label={reassign ? "Reason for reassignment (required)" : "Note (optional)"}><Input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} className="h-10 border-slate-700 bg-[#0b1024]" data-testid="assign-reason-input" /></Field>
         </div>
-        <DialogFooter><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={go} disabled={busy} className="bg-violet-600 hover:bg-violet-500" data-testid="assign-confirm-btn">{busy && <Spinner className="mr-2" />}Confirm</Button></DialogFooter>
+        <DialogFooter><Button variant="ghost" onClick={onClose} data-testid="assign-cancel-btn">Cancel</Button><Button onClick={go} disabled={busy} className="bg-violet-600 hover:bg-violet-500" data-testid="assign-confirm-btn">{busy && <Spinner className="mr-2" />}Confirm</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -144,7 +144,7 @@ function AutoAllocateDialog({ caseIds, onClose }) {
                         <td className="text-xs text-slate-400">PIN {r.pin_code}<div>{r.city || "Unmapped"}</div></td>
                         <td>
                           <Select value={agentId || r.agent_id} onValueChange={(v) => setPicked({ ...picked, [r.case_id]: v })} disabled={!agentId}>
-                            <SelectTrigger className="h-8 w-48 border-slate-700 bg-[#0b1024] text-xs" data-testid={`auto-agent-${r.case_number}`}><SelectValue /></SelectTrigger>
+                            <SelectTrigger className="h-8 w-60 border-slate-700 bg-[#0b1024] text-xs" data-testid={`auto-agent-${r.case_number}`}><SelectValue /></SelectTrigger>
                             <SelectContent>{opts.map((o, i) => <SelectItem key={o.agent_id} value={o.agent_id}>{i === 0 ? "★ " : ""}{o.agent_name} · {dist(o)}</SelectItem>)}</SelectContent>
                           </Select>
                         </td>

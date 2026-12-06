@@ -67,8 +67,8 @@ def rank_option(agent: dict, case: dict, workload: int) -> dict:
 
 
 def sort_key(o: dict):
-    # Nearest first; unknown distances last, then PIN coverage, then lighter workload.
-    return (o["distance_km"] is None, o["distance_km"] or 0, not o["covers_pin"], o["workload"] / o["capacity"])
+    # Nearest first; equal distances prefer an agent who is live on duty, then PIN coverage, then lighter workload.
+    return (o["distance_km"] is None, o["distance_km"] or 0, o["basis"] != "live", not o["covers_pin"], o["workload"] / o["capacity"])
 
 
 def rank_agents(case: dict, agents: list[dict], load: dict) -> list[dict]:
