@@ -115,7 +115,37 @@ async def ensure_agent_profile(target: dict, area: dict | None = None):
 
 @router.get("/signups")
 async def pending_signups(manager: dict = Depends(require_manager)):
-    return await db.users.find({"role": "pending", **IN_ENV}, {"_id": 0, "user_id": 1, "name": 1, "email": 1, "created_at": 1}).sort("created_at", -1).to_list(200)
+    return await db.users.find({"role": "pending", **IN_ENV}, {"_id": 0, "user_id": 1, "name": 1, "email": 1, "created_at": 1,
+                                                               "requested_role": 1}).sort("created_at", -1).to_list(200)
+
+
+class AccessRequestIn(BaseModel):
+    portal: str = Field(pattern="^(manager|agent)$")
+
+
+@router.post("/me/access-request")
+async def access_request(body: AccessRequestIn, member: dict = Depends(current_member)):
+    """A pending user records which portal they signed in through, so approvers see what access they want."""
+    if member["role"] != "pending":
+        return {"requested_role": None, "role": member["role"]}
+    prev = await db.users.find_one_and_update({"user_id": member["user_id"], "role": "pending"},
+                                              {"$set": {"requested_role": body.portal}}, projection={"_id": 0, "requested_role": 1})
+    if body.portal == "manager" and (prev or {}).get("requested_role") != "manager":
+        l2 = await db.users.find({"role": "manager_l2", **IN_ENV}, {"_id": 0, "user_id": 1}).to_list(50)
+        await notify([u["user_id"] for u in l2], "signup", "Manager access requested",
+                     f"{member.get('name', '')} ({member.get('email', '')}) asked for manager access.", "/agents")
+    return {"requested_role": body.portal}
+
+
+@router.post("/signups/{user_id}/approve-manager")
+async def approve_manager(user_id: str, admin: dict = Depends(require_l2)):
+    target = await db.users.find_one_and_update({"user_id": user_id, "role": "pending", **IN_ENV}, {"$set": {"role": "manager_l1"}},
+                                                projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if target is None:
+        raise HTTPException(404, "No pending sign-up found")
+    await audit(admin, "user.approve_manager", "profile", user_id, {"from": "pending", "to": "manager_l1"})
+    await notify([user_id], "account", "You're approved", f"{admin.get('name', 'A Level 2 manager')} approved you as a Manager (Level 1). Sign in to start.", "/manager", email=True)
+    return {"user_id": user_id, "role": "manager_l1"}
 
 
 @router.post("/signups/{user_id}/approve-agent")

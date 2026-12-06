@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogD
 import { GlassCard, PageHeader, LoadingBlock, ErrorState, EmptyState, Field, SampleBadge } from "@/components/common";
 import { useApi, apiError } from "@/lib/api";
 import { inrShort } from "@/lib/format";
+import { useMe } from "@/context/AppContext";
 
 function EditAgent({ agent, onClose }) {
   const api = useApi();
@@ -76,16 +77,38 @@ function ApproveDialog({ user, onClose }) {
 
 function PendingSignups() {
   const api = useApi();
+  const qc = useQueryClient();
+  const { isL2 } = useMe();
   const [pick, setPick] = useState(null);
+  const [busy, setBusy] = useState("");
   const q = useQuery({ queryKey: ["signups"], queryFn: async () => (await api.get("/signups")).data });
+  const approveManager = async (u) => {
+    setBusy(u.user_id);
+    try { await api.post(`/signups/${u.user_id}/approve-manager`); toast.success(`${u.name} is now a Manager (Level 1)`); qc.invalidateQueries(); }
+    catch (e) { toast.error(apiError(e)); }
+    setBusy("");
+  };
   return (
     <GlassCard icon={UserPlus} title={`Waiting for approval${q.data?.length ? ` (${q.data.length})` : ""}`} testId="pending-signups-card" className="mb-6">
-      <p className="mb-3 text-xs text-slate-400">People who signed up get no access until you approve them. Approving asks for the PIN codes and city they cover, so cases can be allocated to them straight away.</p>
+      <p className="mb-3 text-xs text-slate-400">People who signed up get no access until they are approved. Approving an agent asks for the PIN codes and city they cover, so cases can be allocated to them straight away. Manager access can only be approved by a Level 2 manager.</p>
       {q.isLoading ? <LoadingBlock rows={2} /> : q.error ? <ErrorState message={apiError(q.error)} /> : q.data.length === 0 ? <EmptyState title="No one is waiting" /> : (
         <div className="divide-y divide-white/5">{q.data.map((u) => (
           <div key={u.user_id} className="flex flex-wrap items-center justify-between gap-3 py-3" data-testid={`signup-row-${u.email}`}>
-            <div><div className="font-semibold text-slate-100">{u.name}</div><div className="text-xs text-slate-500">{u.email}</div></div>
-            <Button size="sm" onClick={() => setPick(u)} className="bg-violet-600 hover:bg-violet-500" data-testid={`approve-agent-${u.email}`}>Approve as Agent</Button>
+            <div>
+              <div className="flex items-center gap-2 font-semibold text-slate-100">{u.name}
+                <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${u.requested_role === "manager" ? "bg-violet-500/15 text-violet-300" : "bg-sky-500/15 text-sky-300"}`} data-testid={`signup-wants-${u.email}`}>
+                  Wants {u.requested_role === "manager" ? "Manager" : "Field Agent"} access
+                </span>
+              </div>
+              <div className="text-xs text-slate-500">{u.email}</div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {isL2 && <Button size="sm" variant={u.requested_role === "manager" ? "default" : "outline"} disabled={busy === u.user_id} onClick={() => approveManager(u)}
+                className={u.requested_role === "manager" ? "bg-violet-600 hover:bg-violet-500" : "border-slate-700"} data-testid={`approve-manager-${u.email}`}>Approve as Manager</Button>}
+              {!isL2 && u.requested_role === "manager" && <span className="text-[11px] text-slate-500">Needs a Level 2 manager for manager access</span>}
+              <Button size="sm" variant={u.requested_role === "manager" ? "outline" : "default"} onClick={() => setPick(u)}
+                className={u.requested_role === "manager" ? "border-slate-700" : "bg-violet-600 hover:bg-violet-500"} data-testid={`approve-agent-${u.email}`}>Approve as Agent</Button>
+            </div>
           </div>))}</div>
       )}
       {pick && <ApproveDialog user={pick} onClose={() => setPick(null)} />}

@@ -11,7 +11,8 @@ from core import db, now_iso  # noqa: E402
 from seed import link_demo_agent  # noqa: E402
 
 SK = os.environ["CLERK_SECRET_KEY"]
-DEMO = [("amit.mehta+clerk_test@example.com", "Amit", "Mehta", "manager_l1", None),
+DEMO = [("neha.admin+clerk_test@example.com", "Neha", "Admin", "manager_l2", None),
+        ("amit.mehta+clerk_test@example.com", "Amit", "Mehta", "manager_l1", None),
         ("amit.verma+clerk_test@example.com", "Amit", "Verma", "agent", "amit"),
         ("priya.nair+clerk_test@example.com", "Priya", "Nair", "agent", "priya")]
 PASSWORD = "RecoverIQ-Demo-2026!"

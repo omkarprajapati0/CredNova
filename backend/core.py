@@ -98,6 +98,17 @@ async def current_member(user: dict = Depends(require_user)) -> dict:
     if member.get("env") != ENV:
         await db.users.update_one({"user_id": uid}, {"$set": {"env": ENV}})
     if effective_role(member["role"]) == "pending":
+        # An ADMIN_EMAIL user who first signed in before being listed (or before verifying) is promoted here.
+        try:
+            prof = _profile_from_clerk(_clerk_user(uid))
+        except requests.RequestException:
+            prof = {"is_admin": False}
+        if prof["is_admin"]:
+            member = await db.users.find_one_and_update({"user_id": uid}, {"$set": {"role": "manager_l2"}},
+                                                        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+            await audit(None, "user.admin_promote", "profile", uid, {"from": "pending", "to": "manager_l2"})
+            return {**member, "env": ENV, "role": "manager_l2"}
+    if effective_role(member["role"]) == "pending":
         first = await db.users.update_one({"user_id": uid, "signup_notified": {"$ne": True}}, {"$set": {"signup_notified": True}})
         if first.modified_count:
             await notify(await manager_user_ids(), "signup", "New sign-up waiting",
