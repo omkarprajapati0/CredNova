@@ -97,6 +97,11 @@ async def current_member(user: dict = Depends(require_user)) -> dict:
             upsert=True, projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     if member.get("env") != ENV:
         await db.users.update_one({"user_id": uid}, {"$set": {"env": ENV}})
+    if effective_role(member["role"]) == "pending":
+        first = await db.users.update_one({"user_id": uid, "signup_notified": {"$ne": True}}, {"$set": {"signup_notified": True}})
+        if first.modified_count:
+            await notify(await manager_user_ids(), "signup", "New sign-up waiting",
+                         f"{member.get('name', '')} ({member.get('email', '')}) is waiting for approval.", "/agents")
     return {**member, "env": ENV, "role": effective_role(member["role"])}
 
 

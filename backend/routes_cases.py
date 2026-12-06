@@ -8,7 +8,8 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Backgro
 from pydantic import BaseModel, Field, EmailStr, field_validator
 
 from core import (db, new_id, now_iso, ROLES, ROLE_LABELS, RANK, IN_ENV, effective_role, current_member, require_manager,
-                  require_l2, require_staff, get_case_for, case_scope, audit, add_activity, is_manager, PIN_GEO)
+                  require_l2, require_staff, get_case_for, case_scope, audit, add_activity, is_manager, PIN_GEO, notify)
+from pymongo import ReturnDocument
 from case_service import create_case, assign_case, agent_workload, score_agent
 from ai_service import analyse_case
 from risk_engine import get_config, DEFAULT_CONFIG
@@ -75,12 +76,34 @@ async def set_role(user_id: str, body: RoleIn, admin: dict = Depends(require_l2)
             and await db.users.count_documents({"role": "manager_l2", **IN_ENV}) <= 1):
         raise HTTPException(409, "Keep at least one Level 2 manager")
     await db.users.update_one({"user_id": user_id}, {"$set": {"role": body.role}})
-    if body.role == "agent" and not await db.agents.find_one({"user_id": user_id}):
-        await db.agents.insert_one({"id": new_id(), "user_id": user_id, "name": target.get("name", "Agent"), "email": target.get("email", ""),
-                                    "phone": target.get("phone", ""), "pin_codes": [], "city": "", "capacity": 25, "available": True,
-                                    "is_demo": False, "created_at": now_iso()})
+    if body.role == "agent":
+        await ensure_agent_profile(target)
     await audit(admin, "user.role_change", "profile", user_id, {"from": target.get("role"), "to": body.role})
     return {"user_id": user_id, "role": body.role}
+
+
+async def ensure_agent_profile(target: dict):
+    if not await db.agents.find_one({"user_id": target["user_id"]}):
+        await db.agents.insert_one({"id": new_id(), "user_id": target["user_id"], "name": target.get("name", "Agent"), "email": target.get("email", ""),
+                                    "phone": target.get("phone", ""), "pin_codes": [], "city": "", "capacity": 25, "available": True,
+                                    "is_demo": False, "created_at": now_iso()})
+
+
+@router.get("/signups")
+async def pending_signups(manager: dict = Depends(require_manager)):
+    return await db.users.find({"role": "pending", **IN_ENV}, {"_id": 0, "user_id": 1, "name": 1, "email": 1, "created_at": 1}).sort("created_at", -1).to_list(200)
+
+
+@router.post("/signups/{user_id}/approve-agent")
+async def approve_agent(user_id: str, manager: dict = Depends(require_manager)):
+    target = await db.users.find_one_and_update({"user_id": user_id, "role": "pending", **IN_ENV}, {"$set": {"role": "agent"}},
+                                                projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if target is None:
+        raise HTTPException(404, "No pending sign-up found")
+    await ensure_agent_profile(target)
+    await audit(manager, "user.approve_agent", "profile", user_id, {"from": "pending", "to": "agent"})
+    await notify([user_id], "account", "You're approved", f"{manager.get('name', 'A manager')} approved you as a Field Agent. Sign in to start.", "/agent", email=True)
+    return {"user_id": user_id, "role": "agent"}
 
 # ---------- agents ----------
 

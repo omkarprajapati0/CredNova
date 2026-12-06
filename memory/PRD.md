@@ -23,7 +23,7 @@ Manager L2 (admin), Manager L1, Field Agent (mobile), Customer (public sandbox p
 - Analytics, Reports (filters, CSV export, print), Audit logs, Notifications (bell, digest), offline activity queue
 - Fixes after test iteration 1: payment over-balance protection + atomic balance, agent history scoped to current cases, query cache cleared on sign-out/user switch
 - 2026-12-06: Daily promise check cron (.emergent/crons.yml, 9:00 IST → POST /api/cron/promise-check, bearer WEBHOOK_CRON_SECRET, idempotent run_id in cron_runs) marks overdue promises broken, flags cases, alerts managers/agents; light mode (topbar toggle + Settings, html.light overrides)
-- 2026-12-06: Rebranded RecoverIQ → CredNova (UI, emails, Clerk app name, page title); Settings theme select applies instantly and saves; sign-in page Manager / Field Agent portal tabs with a role-mismatch screen (roles still server-assigned)
+- 2026-12-06: Agent sign-up approval: any manager (L1/L2) sees "Waiting for approval" on Agents page and can Approve as Agent (POST /api/signups/{id}/approve-agent, pending→agent only, creates agent profile, audits, notifies user in-app+email); managers get an in-app alert on each new sign-up RecoverIQ → CredNova (UI, emails, Clerk app name, page title); Settings theme select applies instantly and saves; sign-in page Manager / Field Agent portal tabs with a role-mismatch screen (roles still server-assigned)
 
 ## Backlog
 - P0: (done) ADMIN_EMAIL set to it24.omkar.prajapati@kccemsr.edu.in – Level 2 manager

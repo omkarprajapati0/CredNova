@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Users, Pencil } from "lucide-react";
+import { Users, Pencil, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -40,13 +40,39 @@ function EditAgent({ agent, onClose }) {
   );
 }
 
+function PendingSignups() {
+  const api = useApi();
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState("");
+  const q = useQuery({ queryKey: ["signups"], queryFn: async () => (await api.get("/signups")).data });
+  const approve = async (u) => {
+    setBusy(u.user_id);
+    try { await api.post(`/signups/${u.user_id}/approve-agent`); toast.success(`${u.name} is now a Field Agent`); qc.invalidateQueries({ queryKey: ["signups"] }); qc.invalidateQueries({ queryKey: ["agents"] }); }
+    catch (e) { toast.error(apiError(e)); }
+    setBusy("");
+  };
+  return (
+    <GlassCard icon={UserPlus} title={`Waiting for approval${q.data?.length ? ` (${q.data.length})` : ""}`} testId="pending-signups-card" className="mb-6">
+      <p className="mb-3 text-xs text-slate-400">People who signed up get no access until you approve them. Approving creates their agent profile; then set their PIN codes below.</p>
+      {q.isLoading ? <LoadingBlock rows={2} /> : q.error ? <ErrorState message={apiError(q.error)} /> : q.data.length === 0 ? <EmptyState title="No one is waiting" /> : (
+        <div className="divide-y divide-white/5">{q.data.map((u) => (
+          <div key={u.user_id} className="flex flex-wrap items-center justify-between gap-3 py-3" data-testid={`signup-row-${u.email}`}>
+            <div><div className="font-semibold text-slate-100">{u.name}</div><div className="text-xs text-slate-500">{u.email}</div></div>
+            <Button size="sm" disabled={busy === u.user_id} onClick={() => approve(u)} className="bg-violet-600 hover:bg-violet-500" data-testid={`approve-agent-${u.email}`}>Approve as Agent</Button>
+          </div>))}</div>
+      )}
+    </GlassCard>
+  );
+}
+
 export default function Agents() {
   const api = useApi();
   const [edit, setEdit] = useState(null);
   const q = useQuery({ queryKey: ["agents"], queryFn: async () => (await api.get("/agents")).data });
   return (
     <div>
-      <PageHeader title="Agents" subtitle="Field team coverage, workload and performance. Add agents by giving a signed-up user the Agent role in Settings → Users." />
+      <PageHeader title="Agents" subtitle="Field team coverage, workload and performance. Approve new sign-ups here to add them as agents." />
+      <PendingSignups />
       <GlassCard icon={Users} title="Field team" testId="agents-table">
         {q.isLoading ? <LoadingBlock rows={5} /> : q.error ? <ErrorState message={apiError(q.error)} /> : q.data.length === 0 ? <EmptyState title="No agents yet" /> : (
           <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-sm">
