@@ -40,27 +40,55 @@ function EditAgent({ agent, onClose }) {
   );
 }
 
-function PendingSignups() {
+function ApproveDialog({ user, onClose }) {
   const api = useApi();
   const qc = useQueryClient();
-  const [busy, setBusy] = useState("");
-  const q = useQuery({ queryKey: ["signups"], queryFn: async () => (await api.get("/signups")).data });
-  const approve = async (u) => {
-    setBusy(u.user_id);
-    try { await api.post(`/signups/${u.user_id}/approve-agent`); toast.success(`${u.name} is now a Field Agent`); qc.invalidateQueries({ queryKey: ["signups"] }); qc.invalidateQueries({ queryKey: ["agents"] }); }
-    catch (e) { toast.error(apiError(e)); }
-    setBusy("");
+  const [f, setF] = useState({ pin_codes: "", city: "", capacity: 25 });
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const approve = async () => {
+    const pins = f.pin_codes.split(/[\s,]+/).filter(Boolean);
+    if (!pins.length) return setErr("Add at least one PIN code this agent covers");
+    if (pins.some((p) => !/^\d{6}$/.test(p))) return setErr("Each PIN code must be 6 digits");
+    if (!(Number(f.capacity) >= 1 && Number(f.capacity) <= 200)) return setErr("Capacity must be 1–200");
+    setBusy(true);
+    try {
+      await api.post(`/signups/${user.user_id}/approve-agent`, { pin_codes: pins, city: f.city.trim(), capacity: Number(f.capacity), available: true });
+      toast.success(`${user.name} is now a Field Agent`); qc.invalidateQueries(); onClose();
+    } catch (e) { toast.error(apiError(e)); setBusy(false); }
   };
   return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="border-slate-700 bg-[#0d1329]" data-testid="approve-agent-dialog">
+        <DialogHeader><DialogTitle>Approve {user.name} as Agent</DialogTitle><DialogDescription>{user.email} · Their area decides which cases are recommended to them.</DialogDescription></DialogHeader>
+        <div className="space-y-3">
+          <Field label="Covered PIN codes (comma separated)" error={err}><Input value={f.pin_codes} placeholder="400601, 400602" onChange={(e) => setF({ ...f, pin_codes: e.target.value })} className="h-10 border-slate-700 bg-[#0b1024]" data-testid="approve-pins-input" /></Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Area / city"><Input value={f.city} placeholder="Thane" onChange={(e) => setF({ ...f, city: e.target.value })} className="h-10 border-slate-700 bg-[#0b1024]" data-testid="approve-city-input" /></Field>
+            <Field label="Capacity (active cases)"><Input type="number" value={f.capacity} onChange={(e) => setF({ ...f, capacity: e.target.value })} className="h-10 border-slate-700 bg-[#0b1024]" data-testid="approve-capacity-input" /></Field>
+          </div>
+        </div>
+        <DialogFooter><Button variant="ghost" onClick={onClose}>Cancel</Button><Button disabled={busy} onClick={approve} className="bg-violet-600 hover:bg-violet-500" data-testid="approve-confirm-btn">Approve as Agent</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function PendingSignups() {
+  const api = useApi();
+  const [pick, setPick] = useState(null);
+  const q = useQuery({ queryKey: ["signups"], queryFn: async () => (await api.get("/signups")).data });
+  return (
     <GlassCard icon={UserPlus} title={`Waiting for approval${q.data?.length ? ` (${q.data.length})` : ""}`} testId="pending-signups-card" className="mb-6">
-      <p className="mb-3 text-xs text-slate-400">People who signed up get no access until you approve them. Approving creates their agent profile; then set their PIN codes below.</p>
+      <p className="mb-3 text-xs text-slate-400">People who signed up get no access until you approve them. Approving asks for the PIN codes and city they cover, so cases can be allocated to them straight away.</p>
       {q.isLoading ? <LoadingBlock rows={2} /> : q.error ? <ErrorState message={apiError(q.error)} /> : q.data.length === 0 ? <EmptyState title="No one is waiting" /> : (
         <div className="divide-y divide-white/5">{q.data.map((u) => (
           <div key={u.user_id} className="flex flex-wrap items-center justify-between gap-3 py-3" data-testid={`signup-row-${u.email}`}>
             <div><div className="font-semibold text-slate-100">{u.name}</div><div className="text-xs text-slate-500">{u.email}</div></div>
-            <Button size="sm" disabled={busy === u.user_id} onClick={() => approve(u)} className="bg-violet-600 hover:bg-violet-500" data-testid={`approve-agent-${u.email}`}>Approve as Agent</Button>
+            <Button size="sm" onClick={() => setPick(u)} className="bg-violet-600 hover:bg-violet-500" data-testid={`approve-agent-${u.email}`}>Approve as Agent</Button>
           </div>))}</div>
       )}
+      {pick && <ApproveDialog user={pick} onClose={() => setPick(null)} />}
     </GlassCard>
   );
 }

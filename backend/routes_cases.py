@@ -82,32 +82,6 @@ async def set_role(user_id: str, body: RoleIn, admin: dict = Depends(require_l2)
     return {"user_id": user_id, "role": body.role}
 
 
-async def ensure_agent_profile(target: dict):
-    if not await db.agents.find_one({"user_id": target["user_id"]}):
-        await db.agents.insert_one({"id": new_id(), "user_id": target["user_id"], "name": target.get("name", "Agent"), "email": target.get("email", ""),
-                                    "phone": target.get("phone", ""), "pin_codes": [], "city": "", "capacity": 25, "available": True,
-                                    "is_demo": False, "created_at": now_iso()})
-
-
-@router.get("/signups")
-async def pending_signups(manager: dict = Depends(require_manager)):
-    return await db.users.find({"role": "pending", **IN_ENV}, {"_id": 0, "user_id": 1, "name": 1, "email": 1, "created_at": 1}).sort("created_at", -1).to_list(200)
-
-
-@router.post("/signups/{user_id}/approve-agent")
-async def approve_agent(user_id: str, manager: dict = Depends(require_manager)):
-    target = await db.users.find_one_and_update({"user_id": user_id, "role": "pending", **IN_ENV}, {"$set": {"role": "agent"}},
-                                                projection={"_id": 0}, return_document=ReturnDocument.AFTER)
-    if target is None:
-        raise HTTPException(404, "No pending sign-up found")
-    await ensure_agent_profile(target)
-    await audit(manager, "user.approve_agent", "profile", user_id, {"from": "pending", "to": "agent"})
-    await notify([user_id], "account", "You're approved", f"{manager.get('name', 'A manager')} approved you as a Field Agent. Sign in to start.", "/agent", email=True)
-    return {"user_id": user_id, "role": "agent"}
-
-# ---------- agents ----------
-
-
 class AgentIn(BaseModel):
     pin_codes: list[str] = []
     city: str = Field(default="", max_length=60)
@@ -120,7 +94,42 @@ class AgentIn(BaseModel):
         for p in v:
             if not re.fullmatch(r"\d{6}", p):
                 raise ValueError(f"Invalid PIN code {p}")
-        return v
+        return list(dict.fromkeys(v))
+
+
+class ApproveIn(AgentIn):
+    pin_codes: list[str] = Field(min_length=1, max_length=50)
+
+
+async def ensure_agent_profile(target: dict, area: dict | None = None):
+    existing = await db.agents.find_one({"user_id": target["user_id"]}, {"_id": 0})
+    if existing is None:
+        existing = {"id": new_id(), "user_id": target["user_id"], "name": target.get("name", "Agent"), "email": target.get("email", ""),
+                    "phone": target.get("phone", ""), "pin_codes": [], "city": "", "capacity": 25, "available": True,
+                    "is_demo": False, "created_at": now_iso(), **(area or {})}
+        await db.agents.insert_one(dict(existing))
+    elif area:
+        await db.agents.update_one({"id": existing["id"]}, {"$set": area})
+    await db.recovery_cases.update_many({"assigned_agent_id": existing["id"]}, {"$set": {"assigned_agent_user_id": target["user_id"]}})
+
+
+@router.get("/signups")
+async def pending_signups(manager: dict = Depends(require_manager)):
+    return await db.users.find({"role": "pending", **IN_ENV}, {"_id": 0, "user_id": 1, "name": 1, "email": 1, "created_at": 1}).sort("created_at", -1).to_list(200)
+
+
+@router.post("/signups/{user_id}/approve-agent")
+async def approve_agent(user_id: str, body: ApproveIn, manager: dict = Depends(require_manager)):
+    target = await db.users.find_one_and_update({"user_id": user_id, "role": "pending", **IN_ENV}, {"$set": {"role": "agent"}},
+                                                projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if target is None:
+        raise HTTPException(404, "No pending sign-up found")
+    await ensure_agent_profile(target, body.model_dump())
+    await audit(manager, "user.approve_agent", "profile", user_id, {"from": "pending", "to": "agent", **body.model_dump()})
+    await notify([user_id], "account", "You're approved", f"{manager.get('name', 'A manager')} approved you as a Field Agent. Sign in to start.", "/agent", email=True)
+    return {"user_id": user_id, "role": "agent"}
+
+# ---------- agents ----------
 
 
 @router.get("/agents")

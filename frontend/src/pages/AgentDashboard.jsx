@@ -70,7 +70,7 @@ export default function AgentDashboard() {
   const api = useApi();
   const { me } = useMe();
   const gps = useGps();
-  const q = useQuery({ queryKey: ["dash-agent"], queryFn: async () => (await api.get("/dashboard/agent")).data, refetchInterval: 20000 });
+  const q = useQuery({ queryKey: ["dash-agent"], queryFn: async () => (await api.get("/dashboard/agent")).data, refetchInterval: 20000, refetchOnWindowFocus: true });
   if (q.isLoading) return <LoadingBlock rows={8} h="h-24" />;
   if (q.error) return <ErrorState message={apiError(q.error)} onRetry={q.refetch} />;
   const d = q.data;

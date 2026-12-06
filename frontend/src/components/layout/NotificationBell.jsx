@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, CheckCheck } from "lucide-react";
@@ -19,6 +20,14 @@ export default function NotificationBell() {
     qc.invalidateQueries({ queryKey: ["notifications"] });
   };
   const items = data?.items || [];
+  const latestId = items[0]?.id;
+  const seen = useRef(null);
+  useEffect(() => {
+    if (seen.current && latestId && latestId !== seen.current) {
+      ["dash-agent", "dash-manager", "cases", "case"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+    }
+    seen.current = latestId || seen.current;
+  }, [latestId, qc]);
   return (
     <Popover>
       <PopoverTrigger asChild>
